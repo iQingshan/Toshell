@@ -866,7 +866,7 @@ func Load(configPath string) (*Config, error) {
 	viper.SetDefault("listener.ws_host_allowlist", []string{})
 	// 载荷托管（v1.4.3 #15b-B）：默认开启，路径取 /s/<token>/<文件名>，
 	// TTL=0 表示永久有效、可重复下载。想回到"从面板端口下载"就把它设成 false。
-	viper.SetDefault("listener.payload_host_enabled", true)
+	viper.SetDefault("listener.payload_host_enabled", false)
 	viper.SetDefault("listener.payload_host_port", 0)
 	viper.SetDefault("listener.payload_host_prefix", "s")
 	viper.SetDefault("listener.payload_url_ttl", 0)

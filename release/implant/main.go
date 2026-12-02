@@ -1548,6 +1548,12 @@ func shellSendOutput(data []byte) {
 
 // sendPacket 将控制消息入队写入（writeQueue → writeLoop → writePacket）。
 func sendPacket(packet *Packet) bool {
+	// HTTP 轮询通道（v1.5.0 修复）：shell 输出等上行帧必须走 POST。
+	// 以前这里没有分支，httpMode 下 writeQueue 为 nil → 直接 return false，
+	// 于是"交互式 Shell 在 http 监听器下一直连接中"（输出被静默丢弃）。
+	if httpMode {
+		return httpSendFrame(packet)
+	}
 	// WebSocket 通道：直接走 WS 帧（shell 输出等上行）。
 	if wsSendFrameFn != nil {
 		return wsSendFrameFn(packet)

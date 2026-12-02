@@ -47,6 +47,14 @@
 - 效果：交互命令从"等下一次心跳（最长 60s）"降到"亚秒级"；空闲心跳判活逻辑不变。
 - 服务端无需改动；已在 linux/amd64 + http 载荷上实测可编译出包（7.5 MB，HTTP 200）。
 
+**启动面收敛 + HTTP 交互式 Shell 修复（v1.5.0）**
+- **启动只留一个 C2 监听器**：载荷托管改为**默认关闭**（`listener.payload_host_enabled: false`），
+  不再默认额外起一个 HTTP 端口；要用托管再显式打开（`payload_host_port` 仍可指定）。
+  `listener.protocol: tcp` 时启动只有 TCP；`http/https` 时只有 HTTP（带 TLS 时就是 HTTPS）。
+- **HTTP 轮询下交互式 Shell 输出被丢弃（根因修复）**：载荷端 `sendPacket()` 缺少 HTTP 分支，
+  `httpMode` 下 `writeQueue == nil` 直接 return false —— shell 输出全部静默丢弃，面板表现为"一直连接中"。
+  现在 `sendPacket` 在 HTTP 模式走 POST；**需要重新生成 http 载荷**才生效。
+
 **后续同版补齐（均属 v1.5.0，未单独升版）**
 （issue #21 剩余两条 + 会话与历史持久化）
 
