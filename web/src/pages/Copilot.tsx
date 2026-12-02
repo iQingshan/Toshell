@@ -277,6 +277,7 @@ export function Copilot() {
     setInput('')
     const userMsg: CopilotMsg = { role: 'user', content: text }
     addMessage(userMsg)
+    setPendingConsents(null)
     setBusy(true)
     // 流式占位：思考中（无正文）
     addMessage({ role: 'assistant', content: '', streaming: true, thinking: true, acts: [] })
@@ -514,6 +515,7 @@ export function Copilot() {
         s.appendToLast({ role: 'assistant', thinking: false, streaming: true })
         break
       case 'final':
+        setPendingConsents(null)
         if (flushTimerRef.current !== null) {
           window.clearTimeout(flushTimerRef.current)
           flushTimerRef.current = null
@@ -591,6 +593,45 @@ export function Copilot() {
     setPendingConsents(null)
     activeRunIdRef.current = null
   }
+
+  // 审批弹窗看门狗（v1.5.0）：弹窗只在 run=awaiting_consent 时才有意义。
+  // 以前它由 SSE 的 consent 事件打开，但 run 结束（工具被跳过/超时/服务端取消）后
+  // 没人再关它，弹窗会一直盖在页面上——连续使用极其难受，甚至挡住发送按钮。
+  // 这里在弹窗打开期间独立轮询 run 状态：一旦不是 awaiting_consent 就关掉并收尾；
+  // 连续 3 次查询失败（服务端重启/网络断）也关掉，避免永久卡死。
+  useEffect(() => {
+    if (!pendingConsents || pendingConsents.length === 0) return
+    const rid = activeRunIdRef.current
+    if (!rid) {
+      setPendingConsents(null)
+      return
+    }
+    let fails = 0
+    let disposed = false
+    const iv = setInterval(async () => {
+      try {
+        const st = await agentApi.status(rid)
+        fails = 0
+        const s = st.data?.status
+        if (s && s !== 'awaiting_consent') {
+          if (disposed) return
+          clearInterval(iv)
+          setPendingConsents(null)
+          if (s === 'done' || s === 'error') void finalizeRun(rid)
+        }
+      } catch {
+        fails += 1
+        if (fails >= 3 && !disposed) {
+          clearInterval(iv)
+          setPendingConsents(null)
+        }
+      }
+    }, 3000)
+    return () => {
+      disposed = true
+      clearInterval(iv)
+    }
+  }, [pendingConsents])
 
   // 取消当前 run
   const cancelRun = async () => {

@@ -31,6 +31,15 @@
   要证据用 task_history（全文用 result_read 回读）；不上线先跑 reachability_diag 并把 findings 原文转述。
 - 工具 schema 全部由 `mcp.ToolDef` 注册表生成（不再有第三份手写元数据），新增工具自动进 AI 与对外 MCP。
 
+**本轮补充修复（同日，仍为 v1.5.0）**
+- **左侧「终端」页输出历史**：按会话存 localStorage（`toshell-term-page:<session_id>`，最近 300 条），
+  切菜单/刷新/重连后自动回填；「清空」同时删本地历史；写入绑定“消息所属会话”，防跨会话串台。
+- **副驾驶审批弹窗自动关闭**：弹窗只在 run=awaiting_consent 时有意义。新增看门狗——弹窗打开期间每 3s 查一次 run 状态，
+  一旦不是 awaiting_consent 就自动关闭并收尾；SSE final / 新一轮发送 / 连续 3 次查询失败也都会关闭，不再永久挡住页面。
+- **前端卡顿**：副驾驶流式增量 60ms 批量写入；markdown 解析加 80 条 LRU 缓存；仪表盘关图表动画；
+  仪表盘/会话列表/副驾驶的定时轮询在后台标签页暂停。
+- **release 目录同步**：README/USAGE/`configs/server.yaml.example` 与仓库一致，删掉重建备份 `toserver.exe~`。
+
 **后续同版补齐（均属 v1.5.0，未单独升版）**
 （issue #21 剩余两条 + 会话与历史持久化）
 
