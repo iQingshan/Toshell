@@ -162,6 +162,39 @@ func (s *Server) listBuildersHandler(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// isToolchainBuildError 判断构建失败是否属于"环境/参数问题"（应返回 400 + 原因）。
+//
+// 典型：DLL 需要 mingw-w64 gcc（issue #20）、CGO 被禁用、目标平台/格式不支持、
+// upx/garble 未安装。这些都不是服务器故障，用 500 回去只会让人以为程序坏了。
+func isToolchainBuildError(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	for _, kw := range []string{
+		"mingw", "gcc", "cgo", "buildmode=c-shared", "dll 构建失败", "dll 载荷",
+		"不支持", "unsupported", "garble", "upx",
+		"工具链", "toolchain", "未找到", "not found",
+	} {
+		if strings.Contains(msg, kw) {
+			return true
+		}
+	}
+	return false
+}
+
+// profileLabel 把档位标识翻成中文（自查表用）。
+func profileLabel(profile string) string {
+	switch strings.ToLower(strings.TrimSpace(profile)) {
+	case "light":
+		return "light（精简首阶段）"
+	case "nano":
+		return "nano"
+	default:
+		return "full（全功能）"
+	}
+}
+
 func (s *Server) createBuilderHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 
@@ -310,6 +343,12 @@ func (s *Server) createBuilderHandler(w http.ResponseWriter, r *http.Request) {
 	result, err := s.builder.Build(opts)
 	if err != nil {
 		logging.Error("builder", "Build failed: %v", err)
+		// v1.5.0（issue #20）：工具链/参数类失败应该是 **400 + 中文原因**，
+		// 不是 500 "服务器故障"。用户反馈的 dll 生成异常就是这类。
+		if isToolchainBuildError(err) {
+			writeJSONError(w, http.StatusBadRequest, err.Error())
+			return
+		}
 		writeJSONError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -355,6 +394,34 @@ func (s *Server) createBuilderHandler(w http.ResponseWriter, r *http.Request) {
 		DownloadURL: payloadPanelURL(buildID),
 		HostedURL:   hostedURL,
 	}
+	// 免杀自查表（v1.5.0）：如实列出本次应用的静态降特征层。不做承诺，只回答"做了什么"。
+	response.EvasionSelfCheck = []string{
+		"档位: " + profileLabel(opts.Profile),
+		"Go 指纹擦除: 已应用（build id / go1.x 版本串）",
+		"模板字符串混淆: 已应用（XOR）",
+		"编译标志: -trimpath -s -w",
+	}
+	if opts.GarbleEnable {
+		response.EvasionSelfCheck = append(response.EvasionSelfCheck, "garble 字符串混淆: 已应用")
+	} else {
+		response.EvasionSelfCheck = append(response.EvasionSelfCheck, "garble 字符串混淆: 未应用（未开或本机不可用）")
+	}
+	if opts.UPXEnable {
+		response.EvasionSelfCheck = append(response.EvasionSelfCheck, "UPX: 已压缩（注意：UPX 头本身是强特征）")
+	} else {
+		response.EvasionSelfCheck = append(response.EvasionSelfCheck, "UPX: 未使用")
+	}
+	if strings.TrimSpace(opts.ResourcePreset) != "" || opts.ResourceIconPath != "" || opts.ResourceCompanyName != "" {
+		response.EvasionSelfCheck = append(response.EvasionSelfCheck, "PE 版本资源/图标: 已注入")
+	} else {
+		response.EvasionSelfCheck = append(response.EvasionSelfCheck, "PE 版本资源/图标: 未注入（这是默认被查杀的主因之一）")
+	}
+	if result.Sign != nil && result.Sign.Signed {
+		response.EvasionSelfCheck = append(response.EvasionSelfCheck, "代码签名: 已签名（"+result.Sign.Signer+"）")
+	} else {
+		response.EvasionSelfCheck = append(response.EvasionSelfCheck, "代码签名: 未签名（装 360/管家的主机会在创建进程时拒）")
+	}
+
 	// 代码签名结果：把"签没签上、谁签的、为什么没签"如实带回给前端与调用方
 	if result.Sign != nil {
 		response.Signed = result.Sign.Signed

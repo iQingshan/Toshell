@@ -106,7 +106,22 @@ func (s *Server) mcpToolInvokeHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 // invokeTool 执行一个 MCP 工具（AI 副驾驶与 MCP 端点共用）。
-func (s *Server) invokeTool(name string, params map[string]string) (interface{}, error) {
+// invokeTool 是 AI 副驾驶与 MCP 工具调用的**唯一入口**，这里做 panic 隔离（issue #21-5）。
+//
+// 为什么在这里：以前工具实现里的空指针/越界会直接把整个服务端带走（用户反馈“AI
+// 操作时有概率把服务端打挂”）。包一层 recover 后，单个工具崩溃只会变成一条带工具名
+// 的中文错误，服务端继续活着（同一 run 里模型还能换路）。
+func (s *Server) invokeTool(name string, params map[string]string) (out interface{}, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			logging.Error("mcp", "工具 %s 执行时 panic（已隔离，服务端未受影响）：%v", name, r)
+			out, err = nil, fmt.Errorf("工具 %s 执行异常（已隔离，服务端未受影响）：%v", name, r)
+		}
+	}()
+	return s.invokeToolUnsafe(name, params)
+}
+
+func (s *Server) invokeToolUnsafe(name string, params map[string]string) (interface{}, error) {
 	switch name {
 	case "intel_query":
 		kind := params["kind"]

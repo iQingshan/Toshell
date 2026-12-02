@@ -3,7 +3,10 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
+	"encoding/pem"
 	"flag"
 	"fmt"
 	"io/fs"
@@ -38,10 +41,35 @@ import (
 
 var (
 	// version/commit/buildTime 由构建时 -ldflags 注入（默认 dev 构建）。
-	version   = "1.4.3"
+	version   = "1.5.0"
 	commit    = "dev"
 	buildTime = "unknown"
 )
+
+// certFingerprint 返回证书的 SHA-256 指纹（大写十六进制、冒号分隔），供
+// /api/v1/health 回显"实际上线的是哪张证书"（issue #21：CDN+HTTPS 下难以判断
+// 服务端到底有没有加载配置里的证书）。读不到/解析失败返回空串，不影响启动。
+func certFingerprint(certFile string) string {
+	certFile = strings.TrimSpace(certFile)
+	if certFile == "" {
+		return ""
+	}
+	raw, err := os.ReadFile(certFile)
+	if err != nil {
+		return ""
+	}
+	block, _ := pem.Decode(raw)
+	if block == nil {
+		return ""
+	}
+	sum := sha256.Sum256(block.Bytes)
+	hexStr := strings.ToUpper(hex.EncodeToString(sum[:]))
+	parts := make([]string, 0, len(hexStr)/2)
+	for i := 0; i < len(hexStr); i += 2 {
+		parts = append(parts, hexStr[i:i+2])
+	}
+	return strings.Join(parts, ":")
+}
 
 // stripRootFS 适配 embed.FS 与 http.FileServer 的路径规范差异。
 // http.FileServer 传入以 "/" 开头的路径，而 http.FS(embed.FS) 的 fs.ValidPath
@@ -489,30 +517,63 @@ func (s *Server) Start() error {
 		}
 	}()
 
-	// TCP 与 HTTP 监听器共用 cfg.Listener 的同一端口（8080），二者互斥：
-	// TCP 启动成功则跳过 HTTP（HTTP 仅作回退），避免 bind 冲突。
-	// 启动成功后注册进 API 路由表：Web 界面停止/删除默认监听器时能真实关闭。
-	if s.tcpListener != nil {
-		if err := s.tcpListener.Start(); err != nil {
-			logging.Error("server", "Failed to start TCP listener: %v", err)
-			if s.httpListener != nil {
-				if err := s.httpListener.Start(); err != nil {
-					logging.Error("server", "Failed to start HTTP listener: %v", err)
-				} else {
-					s.apiServer.RegisterRuntimeListener(s.config.Listener.ID, s.httpListener, s.httpListener.Stop)
-					// v1.4.3 #15b-B：HTTP 监听器真的在跑，托管下载地址才可用
-					s.apiServer.SetPayloadHostReady(true)
-				}
+	// ===== v1.5.0（issue #21）：按 listener.protocol **只启一个**监听器 =====
+	//
+	// 旧行为（直到 v1.4.3）：固定"TCP 先绑，成功就跳过 HTTP"。于是 protocol=http/https
+	// 的部署里 HTTP 监听器**根本不启动**，表现为：CDN+HTTPS（8443）看不到证书、
+	// 轮询模式的交互式 Shell 一直"连接中"（因为没有 HTTP 端上的 /shell）。
+	//
+	// 现在：
+	//   tcp            → 只启 TCP
+	//   http / https   → 只启 HTTP（TLS 由 listener.tls_enabled + cert/key 决定）
+	//   其它（ws / mqtt / 空）→ 保持旧行为（TCP 优先，HTTP 兜底），避免影响现有部署
+	proto := strings.ToLower(strings.TrimSpace(s.config.Listener.Protocol))
+	switch {
+	case proto == "tcp":
+		if s.tcpListener != nil {
+			if err := s.tcpListener.Start(); err != nil {
+				logging.Error("server", "Failed to start TCP listener (listener.protocol=tcp): %v", err)
+			} else {
+				s.apiServer.RegisterRuntimeListener(s.config.Listener.ID, s.tcpListener, s.tcpListener.Stop)
+				s.apiServer.SetListenerRuntime("tcp", false, "")
 			}
-		} else {
-			s.apiServer.RegisterRuntimeListener(s.config.Listener.ID, s.tcpListener, s.tcpListener.Stop)
 		}
-	} else if s.httpListener != nil {
-		if err := s.httpListener.Start(); err != nil {
-			logging.Error("server", "Failed to start HTTP listener: %v", err)
-		} else {
-			s.apiServer.RegisterRuntimeListener(s.config.Listener.ID, s.httpListener, s.httpListener.Stop)
-			s.apiServer.SetPayloadHostReady(true)
+	case proto == "http" || proto == "https":
+		if s.httpListener != nil {
+			if err := s.httpListener.Start(); err != nil {
+				logging.Error("server", "Failed to start HTTP listener (listener.protocol=%s): %v", proto, err)
+			} else {
+				s.apiServer.RegisterRuntimeListener(s.config.Listener.ID, s.httpListener, s.httpListener.Stop)
+				// HTTP 监听器在跑：托管下载地址可用 + 健康接口能回显证书指纹
+				s.apiServer.SetPayloadHostReady(true)
+				s.apiServer.SetListenerRuntime(proto, s.config.Listener.TLSEnabled, certFingerprint(s.config.Listener.CertFile))
+			}
+		}
+	default:
+		if s.tcpListener != nil {
+			if err := s.tcpListener.Start(); err != nil {
+				logging.Error("server", "Failed to start TCP listener: %v", err)
+				if s.httpListener != nil {
+					if err := s.httpListener.Start(); err != nil {
+						logging.Error("server", "Failed to start HTTP listener: %v", err)
+					} else {
+						s.apiServer.RegisterRuntimeListener(s.config.Listener.ID, s.httpListener, s.httpListener.Stop)
+						s.apiServer.SetPayloadHostReady(true)
+						s.apiServer.SetListenerRuntime("http", s.config.Listener.TLSEnabled, certFingerprint(s.config.Listener.CertFile))
+					}
+				}
+			} else {
+				s.apiServer.RegisterRuntimeListener(s.config.Listener.ID, s.tcpListener, s.tcpListener.Stop)
+				s.apiServer.SetListenerRuntime("tcp", false, "")
+			}
+		} else if s.httpListener != nil {
+			if err := s.httpListener.Start(); err != nil {
+				logging.Error("server", "Failed to start HTTP listener: %v", err)
+			} else {
+				s.apiServer.RegisterRuntimeListener(s.config.Listener.ID, s.httpListener, s.httpListener.Stop)
+				s.apiServer.SetPayloadHostReady(true)
+				s.apiServer.SetListenerRuntime("http", s.config.Listener.TLSEnabled, certFingerprint(s.config.Listener.CertFile))
+			}
 		}
 	}
 

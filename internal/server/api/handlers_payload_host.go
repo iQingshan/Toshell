@@ -50,6 +50,21 @@ func (s *Server) SetPayloadHostPort(port uint16) {
 	s.payloadHostPort.Store(uint32(port))
 }
 
+// SetListenerRuntime 记录实际启动的监听器类型、是否 TLS、证书指纹（v1.5.0）。
+// kind 取 "tcp" / "http" / "https"；certFP 为空表示没配证书。
+func (s *Server) SetListenerRuntime(kind string, tls bool, certFP string) {
+	s.listenerInfoMu.Lock()
+	s.listenerKind, s.listenerTLS, s.listenerCertFP = kind, tls, certFP
+	s.listenerInfoMu.Unlock()
+}
+
+// ListenerRuntime 返回当前生效的监听器信息（健康接口用）。
+func (s *Server) ListenerRuntime() (kind string, tls bool, certFP string) {
+	s.listenerInfoMu.RLock()
+	defer s.listenerInfoMu.RUnlock()
+	return s.listenerKind, s.listenerTLS, s.listenerCertFP
+}
+
 // PayloadHostRoute 返回托管路由所需的三件套，供 main.go 启动独立托管端口：
 // prefix（已归一化，空 = 未启用）、handler、是否可用。
 //

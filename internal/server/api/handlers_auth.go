@@ -32,9 +32,17 @@ import (
 // YAML 解析细节）；完整错误原文在已认证的 GET /api/v1/settings 里。
 func (s *Server) healthHandler(w http.ResponseWriter, r *http.Request) {
 	reload := config.LastReload()
+	// v1.5.0（issue #21）：回显**实际生效**的监听器。以前 protocol=http/https 也会被 TCP
+	// 监听器抢占端口，证书不生效，排查时完全看不出来。
+	kind, tlsOn, certFP := s.ListenerRuntime()
 	body := map[string]interface{}{
 		"status":    "ok",
 		"timestamp": time.Now().Format(time.RFC3339),
+		"listener": map[string]interface{}{
+			"serving":         kind,
+			"tls":             tlsOn,
+			"cert_fingerprint": certFP,
+		},
 		"config_reload": map[string]interface{}{
 			"ok":       reload.OK,
 			"at":       reload.At.Format(time.RFC3339),

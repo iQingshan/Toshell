@@ -118,3 +118,4 @@ docs/rust-probe/cargo-tls/target/
 Toshell_AUDIT_*.md
 .tmp-watch/
 /toserver
+.tmp-sol/

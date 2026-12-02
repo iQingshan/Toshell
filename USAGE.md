@@ -1,6 +1,6 @@
 # ToShell Team Server 使用说明
 
-> **当前版本: v1.4.3(issue 集中处理 + 离线判活放宽;2026-11-05 发布)** · 更新日志见 [CHANGELOG.md](CHANGELOG.md) 与文末「附」章节。
+> **当前版本: v1.5.0(issue #20/#21 收口 + 监听器修正 + 免杀自查;2026-11-06 发布)** · 更新日志见 [CHANGELOG.md](CHANGELOG.md) 与文末「附」章节。
 
 > ToShell 是一个自托管的 C2(命令与控制)框架,用于授权红队演练、渗透测试与安全研究。请仅在获得授权的前提下使用。
 
@@ -544,6 +544,14 @@ python scripts/reset_release_db.py --db release/data/toshell.db
 ---
 
 ## 附、更新日志与新增功能
+
+### v1.5.0(issue #20/#21 收口)
+
+- **监听器按协议启动**:`listener.protocol=tcp` 只启 TCP;`http`/`https` 只启 HTTP(证书由 `tls_enabled` + `cert_file`/`key_file` 决定)。修正了"CDN+HTTPS 看不到证书"与"轮询模式下交互式 Shell 一直连接中"。
+- **健康接口回显监听器**:`GET /api/v1/health` 新增 `listener.serving` / `tls` / `cert_fingerprint`。
+- **DLL 与工具链**:构建失败分类为 400 + 原因(不再 500);DLL 产物后校验 `IMAGE_FILE_DLL` 与导出函数。
+- **Agent 安全**:工具调用入口加 panic 隔离,单个工具崩溃不再打挂服务端。
+- **免杀自查**:构建响应返回 `evasion_selfcheck`(档位/指纹擦除/混淆/garble/UPX/资源/签名);构建页 garble 默认开。
 
 ### v1.4.3(issue 集中处理)
 

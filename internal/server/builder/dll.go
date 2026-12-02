@@ -209,12 +209,42 @@ func (b *Builder) compileSharedLibrary(tmpDir, targetOS, arch string, opts Build
 	if err != nil {
 		return nil, fmt.Errorf("读取 DLL 产物失败：%v", err)
 	}
+	// issue #20 的验收点：产物必须是**真正的 DLL**（IMAGE_FILE_DLL + 导出表里有目标函数），
+	// 不能是"改了扩展名的 EXE"。这里编译完立刻校验，失败就明确报错，不再把残缺产物交给用户。
+	if verr := verifySharedLibrary(bin, exportName, arch); verr != nil {
+		return nil, verr
+	}
 	// 指纹擦除（与 exe 路径一致）
 	if scrubbed, removed := ScrubGoFingerprint(bin); len(removed) > 0 {
 		bin = scrubbed
 		logging.Info("builder", "go fingerprint scrubbed (dll): %s", strings.Join(removed, "；"))
 	}
 	return bin, nil
+}
+
+// verifySharedLibrary 校验 c-shared 产物确实是 Windows DLL：头部必须置 IMAGE_FILE_DLL，
+// 导出表里必须有目标函数名。用于 issue #20：以前只看“编译成功”，
+// 产物实际是改名 EXE 也会被当成成功。
+func verifySharedLibrary(bin []byte, exportName, arch string) error {
+	if len(bin) < 0x40 || bin[0] != 'M' || bin[1] != 'Z' {
+		return fmt.Errorf("DLL 校验失败：产物不是合法 PE（缺少 MZ 头）")
+	}
+	info, err := InspectPE(bin)
+	if err != nil {
+		return fmt.Errorf("DLL 校验失败：PE 头解析出错：%v", err)
+	}
+	if !info.IsDLL {
+		return fmt.Errorf("产物不是 DLL（IMAGE_FILE_DLL 未置位，实际是普通 EXE）："+
+			"请确认 mingw 工具链与 CGO 均可用（本次目标 %s）", normalizeArch(arch))
+	}
+	names, nerr := ExportedNames(bin)
+	if nerr != nil {
+		return fmt.Errorf("DLL 校验失败：读不到导出表：%v", nerr)
+	}
+	if !FindExportedName(names, exportName) {
+		return fmt.Errorf("产物缺少导出函数 %q（现有导出：%v）：rundll32 加载将失败", exportName, names)
+	}
+	return nil
 }
 
 // DLLStatus 供 /builders 能力接口与前端展示：本机能不能构建 DLL、用哪个 gcc。

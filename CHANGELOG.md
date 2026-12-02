@@ -3,6 +3,27 @@
 本项目采用 [语义化版本](https://semver.org/lang/zh-CN/)。所有值得注意的改动都会记录在本文件。
 后续优化方向（含驱动能力分档、内存执行加固、屏幕流跨平台、平台工具库与远程加载型红队能力等）见 [ROADMAP.md](ROADMAP.md)。
 
+## [v1.5.0] - 2026-11-06（issue #20/#21 收口 + 监听器修正 + 免杀基线第一步）
+
+**一句话**：按 `docs/SOLUTION-v1.5.md` 的 A 轨道把两个 open issue 收掉，并把免杀基线的第一步（自查表 + 工具链报错）落地；协议帧与载荷模板**未改动**。
+
+**监听器（issue #21 根因）**
+- 按 `listener.protocol` **只启动对应的监听器**：旧行为固定"TCP 先绑、成功就跳过 HTTP"，导致 `protocol=http/https` 时 HTTP 监听器从未启动 —— 这正是"CDN+HTTPS 看不到证书"与"轮询模式下交互式 Shell 一直连接中"的共同原因。
+- `GET /api/v1/health` 新增 `listener` 段：`serving`（tcp/http/https）、`tls`、`cert_fingerprint`，排查证书问题不用再猜。
+
+**工具链与 DLL（issue #20）**
+- 构建失败分类：工具链/参数类（mingw/gcc/CGO/不支持/garble/upx）返回 **400 + 原因**，不再是 500"服务器故障"。
+- DLL 产物后校验：编译完立即检查 `IMAGE_FILE_DLL` 与导出表里的目标函数，不满足直接报错（不允许"改了扩展名的 EXE"）。
+
+**Agent 安全**
+- 工具调用入口（AI 副驾驶 + MCP 共用）加 **panic 隔离**：单个工具崩溃只会变成一条带工具名的中文错误，不再把整个服务端带走（issue #21-5）。
+
+**免杀自查（Tier 0 第一步）**
+- 构建响应新增 `evasion_selfcheck`：如实列出档位、Go 指纹擦除、字符串混淆、garble/UPX、PE 资源、签名状态，不做承诺只回答"做了什么"。
+- 构建页 `garble` 默认开启（本机不可用时仍自动禁用）。
+
+**未包含（排在 v1.5.1）**：终端输出历史持久化、副驾驶多会话持久化、C2-Agent 的图/planner/worker、免杀 Tier 1/2。
+
 ## [v1.4.3] - 2026-11-05（issue 集中处理）
 
 **一句话**：把 GitHub 上 3 个 open issue（#14 / #15 / #16）一次做完，外加"离线检测阈值"放宽；通讯层与协议帧**未改动**。
