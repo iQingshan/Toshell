@@ -17,6 +17,67 @@ export function Copilot() {
   const addMessage = useCopilotStore((s) => s.addMessage)
   const replaceLast = useCopilotStore((s) => s.replaceLast)
   const clearMessages = useCopilotStore((s) => s.clearMessages)
+  const setMessages = useCopilotStore((s) => s.setMessages)
+  // 副驾驶会话持久化（v1.5.1 / issue #21-4）：列表 / 保存 / 载入 / 删除
+  const [convs, setConvs] = useState<{ id: string; title: string; updated_at: number }[]>([])
+  const [convId, setConvId] = useState('')
+  const [convBusy, setConvBusy] = useState(false)
+  const [convAvail, setConvAvail] = useState(true)
+
+  const refreshConvs = async () => {
+    try {
+      const r = await agentApi.listConversations()
+      setConvs(r.data?.conversations || [])
+      setConvAvail(r.data?.available !== false)
+    } catch {
+      setConvAvail(false)
+    }
+  }
+
+  const saveConv = async () => {
+    if (messages.length === 0) return
+    setConvBusy(true)
+    try {
+      const firstUser = messages.find((m) => m.role === 'user')?.content || '未命名会话'
+      const r = await agentApi.saveConversation({
+        id: convId || undefined,
+        title: firstUser.replace(/\s+/g, ' ').slice(0, 40),
+        messages,
+      })
+      setConvId(r.data.id)
+      await refreshConvs()
+    } catch (e) {
+      console.error(e)
+      setConvAvail(false)
+    } finally {
+      setConvBusy(false)
+    }
+  }
+
+  const openConv = async (id: string) => {
+    try {
+      const r = await agentApi.getConversation(id)
+      setMessages((r.data.messages || []) as typeof messages)
+      setConvId(id)
+    } catch (e) {
+      console.error(e)
+    }
+  }
+
+  const deleteConv = async (id: string) => {
+    try {
+      await agentApi.deleteConversation(id)
+      if (convId === id) {
+        clearMessages()
+        setConvId('')
+      }
+      await refreshConvs()
+    } catch (e) {
+      console.error(e)
+    }
+  }
+
+  useEffect(() => { void refreshConvs() }, [])
   const [input, setInput] = useState('')
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState<{
@@ -585,6 +646,32 @@ export function Copilot() {
 
       <div className="copilot-body">
         <aside className="side-panel side-left">
+          <div className="side-title"><Bot size={14} /> 对话记录</div>
+          <div className="side-list" style={{ maxHeight: 180 }}>
+            {!convAvail && <div className="side-empty">服务端未启用会话持久化</div>}
+            {convAvail && convs.length === 0 && <div className="side-empty">暂无已保存对话</div>}
+            {convs.map((c) => (
+              <div key={c.id} className={`side-item ${convId === c.id ? 'on' : 'off'}`} title={c.title}>
+                <span className={`side-dot ${convId === c.id ? 'on' : 'off'}`} />
+                <div className="side-item-col" onClick={() => void openConv(c.id)}>
+                  <span className="side-item-main">{c.title}</span>
+                  <span className="side-item-sub">{new Date(c.updated_at * 1000).toLocaleString()}</span>
+                </div>
+                <button
+                  className="trace-toggle"
+                  title="删除这条对话"
+                  onClick={(e) => { e.stopPropagation(); void deleteConv(c.id) }}
+                >×</button>
+              </div>
+            ))}
+          </div>
+          <div style={{ display: 'flex', gap: 6, padding: '6px 10px' }}>
+            <button className="trace-toggle" disabled={convBusy || messages.length === 0} onClick={() => void saveConv()}>
+              {convBusy ? '保存中…' : '保存当前对话'}
+            </button>
+            <button className="trace-toggle" onClick={() => { clearMessages(); setConvId('') }}>新建</button>
+          </div>
+
           <div className="side-title"><Users size={14} /> 在线会话</div>
           <div className="side-list">
             {sessions.length === 0 ? <div className="side-empty">暂无会话</div> :

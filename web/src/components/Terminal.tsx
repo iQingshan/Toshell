@@ -12,6 +12,12 @@ export interface TerminalProps {
   title?: string
   /** Substring of the title to highlight (e.g. hostname) */
   titleHighlight?: string
+  /**
+   * 输出历史持久化的 key（v1.5.1 / issue #21-3）。
+   * 传了就按这个 key 把最近的输出存进 localStorage，切菜单/刷新/重连后自动回填；
+   * 不传则保持旧行为（纯内存）。
+   */
+  persistKey?: string
   /** Whether to auto-connect */
   autoConnect?: boolean
   /** Called when connection state changes */
@@ -92,6 +98,7 @@ export const TerminalComponent = forwardRef<TerminalHandle, TerminalProps>(funct
     onCWDChange,
     followTheme = false,
     titleHighlight,
+    persistKey,
   }: TerminalProps,
   ref,
 ) {
@@ -107,6 +114,31 @@ export const TerminalComponent = forwardRef<TerminalHandle, TerminalProps>(funct
   const connectedRef = useRef(false)
   const onCWDChangeRef = useRef(onCWDChange)
   const themeModeRef = useRef(themeMode)
+  // 输出历史（v1.5.1 #21-3）：按 persistKey 存 localStorage，限长 400 KB，
+  // 避免长时间跑命令把存储撞爆。
+  const historyRef = useRef<string>('')
+  const saveTimerRef = useRef<number | null>(null)
+
+  const persistHistory = useCallback(() => {
+    if (!persistKey) return
+    if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current)
+    saveTimerRef.current = window.setTimeout(() => {
+      try {
+        let buf = historyRef.current
+        const MAX = 400 * 1024
+        if (buf.length > MAX) buf = buf.slice(buf.length - MAX)
+        localStorage.setItem(persistKey, buf)
+      } catch {
+        /* 存储满/隐私模式：静默忽略 */
+      }
+    }, 500)
+  }, [persistKey])
+
+  const appendHistory = useCallback((chunk: string) => {
+    if (!persistKey) return
+    historyRef.current += chunk
+    persistHistory()
+  }, [persistKey, persistHistory])
 
   useEffect(() => { onCWDChangeRef.current = onCWDChange }, [onCWDChange])
   useEffect(() => { themeModeRef.current = themeMode }, [themeMode])
@@ -162,6 +194,19 @@ export const TerminalComponent = forwardRef<TerminalHandle, TerminalProps>(funct
     terminal.writeln('\x1b[36m  点击"连接"按钮开始会话\x1b[0m')
     terminal.writeln('\x1b[36m═══════════════════════════════════════\x1b[0m')
     terminal.writeln('')
+
+    // 恢复上次的输出历史（v1.5.1 #21-3）：先写历史再接续新输出，
+    // 让"切菜单/刷新后仍能看到上次的回显"成立。
+    if (persistKey) {
+      try {
+        const saved = localStorage.getItem(persistKey)
+        if (saved) {
+          historyRef.current = saved
+          terminal.write('\r\n\u001b[90m[\u5df2\u6062\u590d\u4e0a\u6b21\u8f93\u51fa\u5386\u53f2\uff0c\u70b9\u201c\u6e05\u7a7a\u201d\u53ef\u5220\u9664]\u001b[0m\r\n')
+          terminal.write(saved)
+        }
+      } catch { /* ignore */ }
+    }
 
     // Buffer for accumulating the current command line
     let inputBuf = ''
@@ -239,6 +284,7 @@ export const TerminalComponent = forwardRef<TerminalHandle, TerminalProps>(funct
       }
       data = data.replace(/\x1b\]0;[^\x07\x1b]*(?:\x07|\x1b\\)/g, '')
       xtermRef.current?.write(data)
+      appendHistory(data)
     }
     ws.onerror = () => {
       xtermRef.current?.writeln('\x1b[31m[ 连接错误 ]\x1b[0m')
@@ -250,7 +296,7 @@ export const TerminalComponent = forwardRef<TerminalHandle, TerminalProps>(funct
       setConnected(false); connectedRef.current = false; setConnecting(false)
       onConnectionChange?.(false)
     }
-  }, [wsPath, onConnectionChange])
+  }, [wsPath, onConnectionChange, appendHistory])
 
   const disconnect = useCallback(() => {
     if (wsRef.current) { wsRef.current.close(); wsRef.current = null }
@@ -258,7 +304,13 @@ export const TerminalComponent = forwardRef<TerminalHandle, TerminalProps>(funct
     onConnectionChange?.(false)
   }, [onConnectionChange])
 
-  const clear = () => xtermRef.current?.clear()
+  const clear = () => {
+    xtermRef.current?.clear()
+    historyRef.current = ''
+    if (persistKey) {
+      try { localStorage.removeItem(persistKey) } catch { /* ignore */ }
+    }
+  }
   const toggleMaximize = () => setMaximized((v) => !v)
 
   // 状态栏标题：titleHighlight 指定的片段（如主机名）单独高亮着色

@@ -922,6 +922,14 @@ export const copilotApi = {
   consent: (token: string, decision: 'allow' | 'deny') =>
     api.post<{ reply: string; traces: CopilotTrace[]; pending_consents?: ConsentReq[]; trace_id?: string; stop_reason?: string }>('/copilot/consent', { token, decision }, { timeout: 240000 }),
   playbooks: () => api.get<{ playbooks: Playbook[]; count: number }>('/copilot/playbooks'),
+  /** 副驾驶会话持久化（v1.5.1 / issue #21-4） */
+  listConversations: () =>
+    api.get<{ conversations: { id: string; title: string; created_at: number; updated_at: number }[]; available: boolean }>('/copilot/conversations'),
+  saveConversation: (payload: { id?: string; title: string; messages: unknown[] }) =>
+    api.post<{ id: string; title: string; updated_at: number }>('/copilot/conversations', payload),
+  getConversation: (id: string) =>
+    api.get<{ id: string; title: string; messages: unknown[]; updated_at: number }>(`/copilot/conversations/${id}`),
+  deleteConversation: (id: string) => api.delete<{ deleted: boolean }>(`/copilot/conversations/${id}`),
   runPlaybook: (playbook_id: string, session_id: string) =>
     api.post<{ run_id: string; status: string }>('/copilot/playbook/run', { playbook_id, session_id }),
   playbookRuns: () => api.get<{ runs: PlaybookRun[]; count: number }>('/copilot/playbook/runs'),
@@ -931,6 +939,15 @@ export const copilotApi = {
 // ─── 异步自主 Agent ─────────────────────────────────────────────────
 // 非阻塞：agentChat 立即返回 run_id，事件经 SSE 流式推送，可实时渲染思考与工具步骤。
 export const agentApi = {
+  /** 副驾驶会话持久化（v1.5.1 / issue #21-4） */
+  listConversations: () =>
+    api.get<{ conversations: { id: string; title: string; created_at: number; updated_at: number }[]; available: boolean }>('/copilot/conversations'),
+  saveConversation: (payload: { id?: string; title: string; messages: unknown[] }) =>
+    api.post<{ id: string; title: string; updated_at: number }>('/copilot/conversations', payload),
+  getConversation: (id: string) =>
+    api.get<{ id: string; title: string; messages: unknown[]; updated_at: number }>(`/copilot/conversations/${id}`),
+  deleteConversation: (id: string) => api.delete<{ deleted: boolean }>(`/copilot/conversations/${id}`),
+
   /** 创建/续接异步 agent run（立即返回 run_id+session_id，不卡对话）。session_id 用于续接同一自主记忆上下文。 */
   chat: (messages: { role: string; content: string }[], sessionId?: string) =>
     api.post<{ run_id: string; session_id: string; status: string }>('/agent/chat', sessionId ? { messages, session_id: sessionId } : { messages }),

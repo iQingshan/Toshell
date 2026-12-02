@@ -66,6 +66,7 @@ const TAB_SPECS: TabSpec[] = [
       title={`Shell - ${s.hostname}`}
       titleHighlight={s.hostname}
       sessionId={s.id}
+      persistKey={`toshell-term:${s.id}`}
       showNewTab
     />
   ) },

@@ -68,6 +68,7 @@ export function Shell() {
           wsPath={`/api/v1/sessions/${sessionId}/shell`}
           title={title}
           titleHighlight={session?.hostname}
+          persistKey={`toshell-term:${sessionId}`}
           autoConnect
           followTheme
         />

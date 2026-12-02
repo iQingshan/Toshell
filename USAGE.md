@@ -1,6 +1,6 @@
 # ToShell Team Server 使用说明
 
-> **当前版本: v1.5.0(issue #20/#21 收口 + 监听器修正 + 免杀自查;2026-11-06 发布)** · 更新日志见 [CHANGELOG.md](CHANGELOG.md) 与文末「附」章节。
+> **当前版本: v1.5.1(issue #21 剩余两条 + 终端/副驾驶会话持久化;2026-12-02 发布)** · 更新日志见 [CHANGELOG.md](CHANGELOG.md) 与文末「附」章节。
 
 > ToShell 是一个自托管的 C2(命令与控制)框架,用于授权红队演练、渗透测试与安全研究。请仅在获得授权的前提下使用。
 
@@ -544,6 +544,11 @@ python scripts/reset_release_db.py --db release/data/toshell.db
 ---
 
 ## 附、更新日志与新增功能
+
+### v1.5.1(issue #21 剩余两条)
+
+- **终端输出历史**:每个会话的 Shell 输出按 `toshell-term:<session_id>` 存本地(限 400 KB),切菜单/刷新/重连后自动回填;「清空」一并清本地历史。
+- **副驾驶多会话**:新增 `copilot_conversations` 表与 `GET/POST /api/v1/copilot/conversations`、`GET/DELETE /{id}`;Copilot 左侧栏可保存/载入/删除、「新建」。
 
 ### v1.5.0(issue #20/#21 收口)
 

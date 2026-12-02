@@ -167,6 +167,9 @@ func (d *Database) initTables() error {
 	// 让 SOCKS5 代理在服务端重启后能按库自动恢复，而不是只剩内存态。
 	queries = append(queries, TunnelSchemaStatements...)
 
+	// v1.5.1：副驾驶会话持久化（issue #21-4）
+	queries = append(queries, CopilotConversationSchema...)
+
 	for _, query := range queries {
 		if _, err := d.db.Exec(query); err != nil {
 			return err

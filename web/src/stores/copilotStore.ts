@@ -40,6 +40,8 @@ interface CopilotState {
   /** 结束最后一条流式消息（去掉 streaming 标记） */
   finalizeLast: () => void
   clearMessages: () => void
+  /** 整体替换消息序列（加载历史会话 / 新建会话时用）。v1.5.1 #21-4 */
+  setMessages: (m: CopilotMsg[]) => void
 }
 
 export const useCopilotStore = create<CopilotState>()(
@@ -81,6 +83,7 @@ export const useCopilotStore = create<CopilotState>()(
           return { messages: arr }
         }),
       clearMessages: () => set({ messages: [] }),
+      setMessages: (m) => set({ messages: m }),
     }),
     { name: 'toshell-copilot' }
   )
