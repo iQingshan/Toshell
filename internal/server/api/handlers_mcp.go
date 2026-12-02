@@ -446,6 +446,10 @@ func (s *Server) invokeToolUnsafe(name string, params map[string]string) (interf
 		return s.toolBuildPayload(params)
 	case "reachability_diag":
 		return s.toolReachabilityDiag(params)
+	case "sessions_bulk_command":
+		return s.toolSessionsBulkCommand(params)
+	case "task_history":
+		return s.toolTaskHistory(params)
 	default:
 		return nil, fmt.Errorf("unknown tool: %s", name)
 	}

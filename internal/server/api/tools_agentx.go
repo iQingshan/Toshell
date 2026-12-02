@@ -14,9 +14,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
+	"toshell/internal/common/types"
 	"toshell/internal/server/builder"
 	"toshell/internal/server/database"
 	"toshell/internal/server/logging"
@@ -224,5 +226,127 @@ func (s *Server) toolReachabilityDiag(map[string]string) (interface{}, error) {
 		"findings":     findings,
 		"listener":     map[string]interface{}{"serving": kind, "tls": tlsOn, "cert_fingerprint": certFP, "port": l.Port, "protocol": l.Protocol, "public_host": l.PublicHost},
 		"payload_host": map[string]interface{}{"enabled": l.PayloadHostEnabled, "port": l.PayloadHostPort, "prefix": l.PayloadHostPrefix},
+	}, nil
+}
+
+// toolSessionsBulkCommand 一条命令下发到多个会话（v1.5.0 Agent 工具）。
+//
+// 参数：command（必填）、session_ids（逗号分隔）或 all=true。
+// 上限 200个会话；逐项返回结果，单个会话失败不中断其它会话。
+func (s *Server) toolSessionsBulkCommand(params map[string]string) (interface{}, error) {
+	cmd := strings.TrimSpace(params["command"])
+	if cmd == "" {
+		return nil, fmt.Errorf("command 必填")
+	}
+	var targets []string
+	if strings.EqualFold(params["all"], "true") {
+		for _, sess := range s.sessionMgr.List() {
+			if sess != nil && sess.Info != nil && sess.Info.Status == "active" {
+				targets = append(targets, sess.Info.ID)
+			}
+		}
+	} else {
+		for _, raw := range strings.Split(params["session_ids"], ",") {
+			if id := strings.TrimSpace(raw); id != "" {
+				targets = append(targets, id)
+			}
+		}
+	}
+	if len(targets) == 0 {
+		return nil, fmt.Errorf("没有目标会话（传 session_ids 或 all=true）")
+	}
+	if len(targets) > 200 {
+		targets = targets[:200]
+	}
+
+	type res struct {
+		SessionID string `json:"session_id"`
+		Host      string `json:"host,omitempty"`
+		OK        bool   `json:"ok"`
+		TaskID    uint64 `json:"task_id,omitempty"`
+		Error     string `json:"error,omitempty"`
+	}
+	out := make([]res, 0, len(targets))
+	succeeded := 0
+	for _, sid := range targets {
+		r := res{SessionID: sid}
+		if info, err := s.sessionMgr.GetSessionInfo(sid); err == nil && info != nil {
+			r.Host = info.Hostname
+		}
+		task, err := s.taskMgr.CreateCommand(sid, cmd, nil, 120)
+		if err != nil {
+			r.Error = err.Error()
+			out = append(out, r)
+			continue
+		}
+		r.OK, r.TaskID = true, task.ID
+		succeeded++
+		if s.listener != nil {
+			if perr := s.listener.PushTask(sid, task); perr != nil {
+				r.Error = "任务已建，推送失败：" + perr.Error()
+			}
+		}
+		out = append(out, r)
+	}
+	return map[string]interface{}{
+		"command": cmd, "total": len(out), "succeeded": succeeded, "results": out,
+	}, nil
+}
+
+// toolTaskHistory 按会话/关键字回查历史任务（只读，证据链的基础）。
+func (s *Server) toolTaskHistory(params map[string]string) (interface{}, error) {
+	limit := 20
+	if v := strings.TrimSpace(params["limit"]); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			limit = n
+		}
+	}
+	if limit > 200 {
+		limit = 200
+	}
+	keyword := strings.ToLower(strings.TrimSpace(params["keyword"]))
+	sid := strings.TrimSpace(params["session_id"])
+
+	var all []*types.TaskInfo
+	if sid != "" {
+		all = s.taskMgr.ListBySession(sid)
+	} else {
+		all = s.taskMgr.ListAll()
+	}
+
+	type row struct {
+		ID        uint64 `json:"task_id"`
+		SessionID string `json:"session_id"`
+		Type      string `json:"task_type"`
+		Command   string `json:"command,omitempty"`
+		Status    string `json:"status"`
+		ExitCode  int32  `json:"exit_code"`
+		Output    string `json:"output,omitempty"`
+		CreatedAt string `json:"created_at,omitempty"`
+	}
+	out := make([]row, 0, limit)
+	for i := len(all) - 1; i >= 0 && len(out) < limit; i-- {
+		t := all[i]
+		if t == nil {
+			continue
+		}
+		if keyword != "" {
+			hay := strings.ToLower(t.Command + " " + t.Output + " " + t.TaskType)
+			if !strings.Contains(hay, keyword) {
+				continue
+			}
+		}
+		created := ""
+		if !t.CreatedAt.IsZero() {
+			created = t.CreatedAt.Format(time.RFC3339)
+		}
+		out = append(out, row{
+			ID: t.ID, SessionID: t.SessionID, Type: t.TaskType, Command: t.Command,
+			Status: t.Status, ExitCode: t.ExitCode, Output: summarizeOutput(t.Output, 300), CreatedAt: created,
+		})
+	}
+	return map[string]interface{}{
+		"tasks": out, "count": len(out),
+		"note": "output 是每条任务的前 300 字符摘要；完整内容用 task_result/task_wait 或 result_read 回读",
 	}, nil
 }

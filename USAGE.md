@@ -1,6 +1,6 @@
 # ToShell Team Server 使用说明
 
-> **当前版本: v1.5.2(Agent 工具补齐 + 免杀默认档位;2026-12-02 发布)** · 更新日志见 [CHANGELOG.md](CHANGELOG.md) 与文末「附」章节。
+> **当前版本: v1.5.0(监听器/工具链修正 + Agent 工具 + 免杀自查;2026-12-02 发布)** · 更新日志见 [CHANGELOG.md](CHANGELOG.md) 与文末「附」章节。
 
 > ToShell 是一个自托管的 C2(命令与控制)框架,用于授权红队演练、渗透测试与安全研究。请仅在获得授权的前提下使用。
 
@@ -545,17 +545,15 @@ python scripts/reset_release_db.py --db release/data/toshell.db
 
 ## 附、更新日志与新增功能
 
-### v1.5.2(Agent 工具 + 免杀默认)
 
 - **新增 Agent 工具**:`payload_build`(一句话出载荷,danger)、`reachability_diag`(只读上线可达性自检)。
 - **免杀默认档位**:Windows 产物未显式指定资源时默认注入中性资源预设 + 时间戳随机;`resource_preset: "off"` 可关。
 
-### v1.5.1(issue #21 剩余两条)
 
 - **终端输出历史**:每个会话的 Shell 输出按 `toshell-term:<session_id>` 存本地(限 400 KB),切菜单/刷新/重连后自动回填;「清空」一并清本地历史。
 - **副驾驶多会话**:新增 `copilot_conversations` 表与 `GET/POST /api/v1/copilot/conversations`、`GET/DELETE /{id}`;Copilot 左侧栏可保存/载入/删除、「新建」。
 
-### v1.5.0(issue #20/#21 收口)
+### v1.5.0(issue #20/#21 收口 + Agent 工具 + 免杀基线)
 
 - **监听器按协议启动**:`listener.protocol=tcp` 只启 TCP;`http`/`https` 只启 HTTP(证书由 `tls_enabled` + `cert_file`/`key_file` 决定)。修正了"CDN+HTTPS 看不到证书"与"轮询模式下交互式 Shell 一直连接中"。
 - **健康接口回显监听器**:`GET /api/v1/health` 新增 `listener.serving` / `tls` / `cert_fingerprint`。

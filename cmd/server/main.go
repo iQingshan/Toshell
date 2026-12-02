@@ -41,7 +41,7 @@ import (
 
 var (
 	// version/commit/buildTime 由构建时 -ldflags 注入（默认 dev 构建）。
-	version   = "1.5.2"
+	version   = "1.5.0"
 	commit    = "dev"
 	buildTime = "unknown"
 )

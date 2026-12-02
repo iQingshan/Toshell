@@ -3,32 +3,7 @@
 本项目采用 [语义化版本](https://semver.org/lang/zh-CN/)。所有值得注意的改动都会记录在本文件。
 后续优化方向（含驱动能力分档、内存执行加固、屏幕流跨平台、平台工具库与远程加载型红队能力等）见 [ROADMAP.md](ROADMAP.md)。
 
-## [v1.5.2] - 2026-12-02（Agent 工具补齐 + 免杀默认档位）
-
-**一句话**：AI 副驾驶现在能自己出载荷/看代理/自检上线可达性；默认构建也不再是"光杆 PE"。
-
-**Agent 工具（AGENT-PLAN L1 第一批）**
-- `payload_build`：一句话出载荷（os/arch/format/profile/protocol/server_url 均可省），返回 id / 体积 / sha256 / 下载与托管地址；属 danger 级，需审批。
-- `reachability_diag`：只读自检“为什么不上线”（协议/端口/public_host/TLS 证书/实际监听器/托管配置）。
-- 两者都进入统一工具注册表（`mcp.ToolDef`），对外 MCP 与内置 AI 同源。
-
-**免杀默认档位（Tier 0 落地）**
-- 未显式指定任何资源字段时，Windows 产物（exe/bin/dll）**默认套中性资源预设**，并默认 `resource_timestamp_mode=random`（不再跨样本同时间戳）。
-- 显式写 `resource_preset: "off"` 可关掉（回到 v1.5.1 行为）；`evasion_selfcheck` 会如实显示“已注入”。
-
-## [v1.5.1] - 2026-12-02（issue #21 剩余两条 + 会话与历史持久化）
-
-**一句话**：把 #21 里两条体验类欠账补上——终端输出不再切菜单就丢、副驾驶支持多会话保存/载入/删除。
-
-**终端输出历史（#21-3）**
-- `TerminalComponent` 新增 `persistKey`：按会话把最近的输出存入 localStorage（限长 400 KB），切菜单/刷新/重连后自动回填并提示“已恢复上次输出历史”。
-- 「清空」同步清掉本地历史；会话详情的 Shell 标签与左侧「终端」页都已接上。
-
-**副驾驶多会话（#21-4）**
-- 服务端新增 `copilot_conversations` 表 + `GET/POST /api/v1/copilot/conversations`、`GET/DELETE /api/v1/copilot/conversations/{id}`（单会话消息体上限 2 MiB）。
-- Copilot 左侧栏新增「对话记录」：保存当前对话 / 点标题载入 / 删除 / 新建；无库部署时显示“服务端未启用会话持久化”，不影响聊天。
-
-## [v1.5.0] - 2026-11-06（issue #20/#21 收口 + 监听器修正 + 免杀基线第一步）
+## [v1.5.0] - 2026-12-02（issue #20/#21 收口 + 监听器修正 + Agent 工具 + 免杀基线）
 
 **一句话**：按 `docs/SOLUTION-v1.5.md` 的 A 轨道把两个 open issue 收掉，并把免杀基线的第一步（自查表 + 工具链报错）落地；协议帧与载荷模板**未改动**。
 
@@ -48,6 +23,32 @@
 - 构建页 `garble` 默认开启（本机不可用时仍自动禁用）。
 
 **未包含（排在 v1.5.1）**：终端输出历史持久化、副驾驶多会话持久化、C2-Agent 的图/planner/worker、免杀 Tier 1/2。
+
+
+**后续同版补齐（均属 v1.5.0，未单独升版）**
+（issue #21 剩余两条 + 会话与历史持久化）
+
+**一句话**：把 #21 里两条体验类欠账补上——终端输出不再切菜单就丢、副驾驶支持多会话保存/载入/删除。
+
+**终端输出历史（#21-3）**
+- `TerminalComponent` 新增 `persistKey`：按会话把最近的输出存入 localStorage（限长 400 KB），切菜单/刷新/重连后自动回填并提示“已恢复上次输出历史”。
+- 「清空」同步清掉本地历史；会话详情的 Shell 标签与左侧「终端」页都已接上。
+
+**副驾驶多会话（#21-4）**
+- 服务端新增 `copilot_conversations` 表 + `GET/POST /api/v1/copilot/conversations`、`GET/DELETE /api/v1/copilot/conversations/{id}`（单会话消息体上限 2 MiB）。
+- Copilot 左侧栏新增「对话记录」：保存当前对话 / 点标题载入 / 删除 / 新建；无库部署时显示“服务端未启用会话持久化”，不影响聊天。
+（Agent 工具补齐 + 免杀默认档位）
+
+**一句话**：AI 副驾驶现在能自己出载荷/看代理/自检上线可达性；默认构建也不再是"光杆 PE"。
+
+**Agent 工具（AGENT-PLAN L1 第一批）**
+- `payload_build`：一句话出载荷（os/arch/format/profile/protocol/server_url 均可省），返回 id / 体积 / sha256 / 下载与托管地址；属 danger 级，需审批。
+- `reachability_diag`：只读自检“为什么不上线”（协议/端口/public_host/TLS 证书/实际监听器/托管配置）。
+- 两者都进入统一工具注册表（`mcp.ToolDef`），对外 MCP 与内置 AI 同源。
+
+**免杀默认档位（Tier 0 落地）**
+- 未显式指定任何资源字段时，Windows 产物（exe/bin/dll）**默认套中性资源预设**，并默认 `resource_timestamp_mode=random`（不再跨样本同时间戳）。
+- 显式写 `resource_preset: "off"` 可关掉（回到 v1.5.1 行为）；`evasion_selfcheck` 会如实显示“已注入”。
 
 ## [v1.4.3] - 2026-11-05（issue 集中处理）
 

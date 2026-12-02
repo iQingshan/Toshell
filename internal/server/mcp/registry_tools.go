@@ -45,6 +45,26 @@ func builtinTools() []ToolDef {
 			},
 		},
 		{
+			Name:        "sessions_bulk_command",
+			Description: "把一条命令下发到多个会话（多选或 all=true 全部在线）。上限 200个，逐项返回 task_id/失败原因，单个会话失败不中断其它会话。属危险操作（会向目标下发任务），需审批。推荐先用 session_list 确认在线会话。",
+			Level:       LevelDanger,
+			Params: []Param{
+				{Name: "command", Type: "string", Required: true, Description: "要执行的命令", Example: "whoami"},
+				{Name: "session_ids", Type: "string", Description: "逗号分隔的会话 ID（与 all 二选一）", Example: "sess-a,sess-b"},
+				{Name: "all", Type: "string", Description: "传「true」表示对全部在线会话执行", Enum: []string{"true", "false"}},
+			},
+		},
+		{
+			Name:        "task_history",
+			Description: "回查历史任务（可按 session_id 与关键字过滤），返回 task_id/类型/命令/状态/退出码/输出摘要。只读服务端任务表，不接触目标。汇总证据、写报告前先用它取数据。",
+			Level:       LevelRead,
+			Params: []Param{
+				{Name: "session_id", Type: "string", Description: "只查该会话（省略 = 全部）"},
+				{Name: "keyword", Type: "string", Description: "在命令/输出/类型里搜关键字", Example: "password"},
+				{Name: "limit", Type: "string", Description: "返回条数（默认 20，上限 200）", Example: "20"},
+			},
+		},
+		{
 			Name:        "reachability_diag",
 			Description: "只读自检“为什么不上线”：监听器协议/端口/public_host/TLS 证书/实际在跑的监听器类型/载荷托管配置，返回 findings 清单。不会下发任何任务。",
 			Level:       LevelRead,
