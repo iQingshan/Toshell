@@ -1,6 +1,6 @@
 # ToShell Team Server 使用说明
 
-> **当前版本: v1.5.1(issue #21 剩余两条 + 终端/副驾驶会话持久化;2026-12-02 发布)** · 更新日志见 [CHANGELOG.md](CHANGELOG.md) 与文末「附」章节。
+> **当前版本: v1.5.2(Agent 工具补齐 + 免杀默认档位;2026-12-02 发布)** · 更新日志见 [CHANGELOG.md](CHANGELOG.md) 与文末「附」章节。
 
 > ToShell 是一个自托管的 C2(命令与控制)框架,用于授权红队演练、渗透测试与安全研究。请仅在获得授权的前提下使用。
 
@@ -544,6 +544,11 @@ python scripts/reset_release_db.py --db release/data/toshell.db
 ---
 
 ## 附、更新日志与新增功能
+
+### v1.5.2(Agent 工具 + 免杀默认)
+
+- **新增 Agent 工具**:`payload_build`(一句话出载荷,danger)、`reachability_diag`(只读上线可达性自检)。
+- **免杀默认档位**:Windows 产物未显式指定资源时默认注入中性资源预设 + 时间戳随机;`resource_preset: "off"` 可关。
 
 ### v1.5.1(issue #21 剩余两条)
 

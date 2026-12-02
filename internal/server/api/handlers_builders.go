@@ -195,6 +195,56 @@ func profileLabel(profile string) string {
 	}
 }
 
+
+// effectiveResourcePreset 默认免杀基线（v1.5.2）：
+//
+// 为什么：默认构建出的裸 PE 带不到版本信息，本身就是强特征（这也是 issue #21 现场
+// “默认就被查杀”的主因之一）。现在只要操作员**没有显式指定**任何资源字段，
+// Windows 产物就默认套一套中性预设（公司/产品/版本）；显式写 `resource_preset: "off"`
+// 可关掉，回到 v1.5.1 的行为。
+func effectiveResourcePreset(req BuildRequest) string {
+	preset := strings.TrimSpace(req.ResourcePreset)
+	if strings.EqualFold(preset, "off") || strings.EqualFold(preset, "none") {
+		return ""
+	}
+	if preset != "" {
+		return preset
+	}
+	if !resourceInjectApplicable(req) {
+		return ""
+	}
+	return "neutral"
+}
+
+// effectiveResourceTimestampMode 配合上面的默认资源：未显式指定时用 random，
+// 避免每次构建都是同一个 COFF 时间戳（跨样本同指纹）。
+func effectiveResourceTimestampMode(req BuildRequest) string {
+	mode := strings.ToLower(strings.TrimSpace(req.ResourceTimestampMode))
+	if mode != "" {
+		return mode
+	}
+	if effectiveResourcePreset(req) == "" {
+		return ""
+	}
+	return "random"
+}
+
+// resourceInjectApplicable 资源注入只对 Windows 的 exe/bin/dll 生效（与 patch_resources 一致）。
+func resourceInjectApplicable(req BuildRequest) bool {
+	osName := strings.ToLower(strings.TrimSpace(req.OS))
+	if osName == "" {
+		osName = "windows"
+	}
+	if osName != "windows" {
+		return false
+	}
+	switch strings.ToLower(strings.TrimSpace(req.Format)) {
+	case "exe", "bin", "dll":
+		return true
+	}
+	return false
+}
+
 func (s *Server) createBuilderHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 
@@ -326,7 +376,8 @@ func (s *Server) createBuilderHandler(w http.ResponseWriter, r *http.Request) {
 		// 图标只接受服务端本地路径：请求里给的是路径而不是字节，理由见 api.go 该字段注释。
 		// ResourcePreset 只展开成"操作员没显式给"的字段（显式字段优先）；预设名不认识时
 		// 由 builder 在构建阶段报错（不在这里悄悄忽略 —— 哑失败比构建失败难查）。
-		ResourcePreset:           req.ResourcePreset,
+		ResourcePreset:           effectiveResourcePreset(req),
+		ResourceTimestampMode:    effectiveResourceTimestampMode(req),
 		ResourceIconPath:         req.ResourceIconPath,
 		ResourceCompanyName:      req.ResourceCompanyName,
 		ResourceProductName:      req.ResourceProductName,
@@ -336,7 +387,6 @@ func (s *Server) createBuilderHandler(w http.ResponseWriter, r *http.Request) {
 		ResourceLegalCopyright:   req.ResourceLegalCopyright,
 		ResourceOriginalFilename: req.ResourceOriginalFilename,
 		ResourceInternalName:     req.ResourceInternalName,
-		ResourceTimestampMode:    req.ResourceTimestampMode,
 		ResourceTimestamp:        req.ResourceTimestamp,
 	}
 

@@ -3,6 +3,19 @@
 本项目采用 [语义化版本](https://semver.org/lang/zh-CN/)。所有值得注意的改动都会记录在本文件。
 后续优化方向（含驱动能力分档、内存执行加固、屏幕流跨平台、平台工具库与远程加载型红队能力等）见 [ROADMAP.md](ROADMAP.md)。
 
+## [v1.5.2] - 2026-12-02（Agent 工具补齐 + 免杀默认档位）
+
+**一句话**：AI 副驾驶现在能自己出载荷/看代理/自检上线可达性；默认构建也不再是"光杆 PE"。
+
+**Agent 工具（AGENT-PLAN L1 第一批）**
+- `payload_build`：一句话出载荷（os/arch/format/profile/protocol/server_url 均可省），返回 id / 体积 / sha256 / 下载与托管地址；属 danger 级，需审批。
+- `reachability_diag`：只读自检“为什么不上线”（协议/端口/public_host/TLS 证书/实际监听器/托管配置）。
+- 两者都进入统一工具注册表（`mcp.ToolDef`），对外 MCP 与内置 AI 同源。
+
+**免杀默认档位（Tier 0 落地）**
+- 未显式指定任何资源字段时，Windows 产物（exe/bin/dll）**默认套中性资源预设**，并默认 `resource_timestamp_mode=random`（不再跨样本同时间戳）。
+- 显式写 `resource_preset: "off"` 可关掉（回到 v1.5.1 行为）；`evasion_selfcheck` 会如实显示“已注入”。
+
 ## [v1.5.1] - 2026-12-02（issue #21 剩余两条 + 会话与历史持久化）
 
 **一句话**：把 #21 里两条体验类欠账补上——终端输出不再切菜单就丢、副驾驶支持多会话保存/载入/删除。

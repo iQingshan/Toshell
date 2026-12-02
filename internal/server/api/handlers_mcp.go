@@ -442,6 +442,10 @@ func (s *Server) invokeToolUnsafe(name string, params map[string]string) (interf
 			"id": p.ID, "name": p.Name, "type": p.Type, "size": len(data),
 			"message": "已上传到插件库，可用 plugin_load 加载到会话执行",
 		}, nil
+	case "payload_build":
+		return s.toolBuildPayload(params)
+	case "reachability_diag":
+		return s.toolReachabilityDiag(params)
 	default:
 		return nil, fmt.Errorf("unknown tool: %s", name)
 	}

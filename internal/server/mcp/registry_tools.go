@@ -29,6 +29,28 @@ package mcp
 func builtinTools() []ToolDef {
 	return []ToolDef{
 
+		// ─── v1.5.2（AGENT-PLAN L1 第一批）─────────────────────────
+		{
+			Name:        "payload_build",
+			Description: "构建一个载荷并返回下载地址。参数均可省（默认 windows/amd64/exe/light，protocol 取服务端监听器配置）。会真实调用 Go 工具链编译（耗时数十秒）；失败时原样返回工具链报错。产物写入服务端 implants 目录并登记到载荷列表。",
+			Level:       LevelDanger,
+			Params: []Param{
+				{Name: "os", Type: "string", Description: "目标系统", Enum: []string{"windows", "linux", "darwin"}, Example: "linux"},
+				{Name: "arch", Type: "string", Description: "目标架构", Enum: []string{"amd64", "386", "arm64"}, Example: "amd64"},
+				{Name: "format", Type: "string", Description: "产物格式", Enum: []string{"exe", "dll", "bin", "raw", "shellcode"}, Example: "exe"},
+				{Name: "profile", Type: "string", Description: "档位：light 体积小，full 全功能", Enum: []string{"light", "full"}, Example: "light"},
+				{Name: "protocol", Type: "string", Description: "回连通道", Enum: []string{"tcp", "http", "https", "ws", "mqtt"}, Example: "http"},
+				{Name: "server_url", Type: "string", Description: "回连地址（省略时按 public_host/port 自动拼）", Example: "http://1.2.3.4:8080"},
+				{Name: "name", Type: "string", Description: "载荷名（纯文件名）", Example: "agent-a"},
+			},
+		},
+		{
+			Name:        "reachability_diag",
+			Description: "只读自检“为什么不上线”：监听器协议/端口/public_host/TLS 证书/实际在跑的监听器类型/载荷托管配置，返回 findings 清单。不会下发任何任务。",
+			Level:       LevelRead,
+			Params:      []Param{},
+		},
+
 		// ─── 1. 会话与情报（查看目标环境，不改动目标） ───────────────────────────
 
 		{
