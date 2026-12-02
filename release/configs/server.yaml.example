@@ -104,6 +104,23 @@ listener:
     mqtt_broker_url: ""
     mqtt_topic_prefix: toshell
     mqtt_embedded_broker: false
+    # ── 内嵌 MQTT broker 的安全边界（审计 M5，fail-closed）─────────────────
+    # mqtt_embedded_bind：内嵌 broker 的绑定主机（端口仍用 listener.port）。
+    #   默认 "127.0.0.1"，**只允许本机连接**。内嵌 broker 没有 TLS，未配账号
+    #   密码时任何能访问该端口的人都能匿名订阅/注入 toshell/<session_id>/up|down
+    #   主题。所以：不要把 broker 暴露到公网。
+    #   **强制规则**：绑定到非回环地址（0.0.0.0 / :: / 具体网卡地址）时，
+    #   必须同时配置 mqtt_username 与 mqtt_password，否则服务端**拒绝启动**
+    #   内嵌 broker（fail-closed，不会退化成匿名远控面）。确需跨机使用时，
+    #   先配凭据，并用防火墙限制来源地址。
+    mqtt_embedded_bind: "127.0.0.1"
+    # mqtt_username / mqtt_password：内嵌 broker 的账号密码。
+    #   两者留空 = 匿名放行（此时强制只绑回环，启动日志 WARN 提示）；
+    #   配了就挂 auth.Hook 校验（日志标注 auth=enabled），服务端自身的 MQTT
+    #   客户端也会带上同一组凭据。
+    #   非回环绑定 + 任意一项为空 = 拒绝启动（见上）。
+    mqtt_username: ""
+    mqtt_password: ""
     # ── WebSocket 主动探测面（v1.4.0 S5 第 0 步）────────────────────────────
     # ws_path：WS 监听器**唯一**允许升级的请求路径，其它路径一律返回普通 404
     #   （与"这个路径没有处理器"逐字节不可区分），主动探测者拿不到
@@ -118,6 +135,27 @@ listener:
     #   front_domain：植入端把 Host 头设成前置域名，名单里只放该域名。
     #   注意：Host 头是明文可控的，它挡的是无目标批量扫描，不是定向攻击。
     ws_host_allowlist: []
+    # ── 载荷托管到监听器端口（v1.4.3 #15b-B）─────────────────────────────
+    # payload_host_enabled：true = 载荷改由**监听器端口**下发，地址形如
+    #   http://<public_host>:<listener.port>/s/<token>/build-xxx.exe
+    #   一条命令上线、载荷列表的「重新生成命令」都用这个地址，命令行/日志里
+    #   不再出现面板端口与 /api/v1/implant/payload/。
+    #   token = HMAC-SHA256(listener.encryption_key, "payload:"+构建 ID) 前 12 位，
+    #   由构建 ID 决定 → **永久稳定、可重复下载**，服务端重启后也一致，不落库。
+    #   false = 回到老的「面板端口 + /api/v1/...」地址（兼容旧用法）。
+    payload_host_enabled: true
+    # payload_host_port：托管**独立端口**（v1.4.3）。0 = 自动取 listener.port + 1。
+    #   为什么单独开端口：监听器端口 TCP/HTTP 互斥（TCP 起得来就跳过 HTTP），
+    #   TCP 部署下那个端口只说 TSHL 帧，不可能应答 HTTP 下载。独立端口只做
+    #   「下载载荷」一件事，其它路径返回拟态诱饵页，看起来就是个静态站点。
+    #   绑定失败只 WARN，下载地址自动回退到面板端口，不影响 C2 主链路。
+    payload_host_port: 0
+    # payload_host_prefix：第一段路径，起个伪静态目录名更自然（s / static / assets / dl）。
+    #   只允许 [A-Za-z0-9._-]，留空按 "s" 处理。
+    payload_host_prefix: s
+    # payload_url_ttl：托管链接有效期（秒）。**0 = 永久有效（默认）**；
+    #   非 0 时超过该时长返回 410，需要重新生成链接。
+    payload_url_ttl: 0
 
 logging:
     compress: true
@@ -292,6 +330,15 @@ mcp:
     audit_path: ./logs/mcp-audit.jsonl
     # 出错即拒（默认 true）。
     fail_closed: true
+# ─── 任务结果存储 ─────────────────────────────────────────────────────────────
+# 任务输出/错误**入库**的字节上限（默认 262144 = 256 KiB）。
+# 历史版本把这里写死成 500 字节：凭据分段结果（browser/wifi/rdp/lsa 的 JSON，
+# 正常几十 KB）入库后只剩开头几百字节，重启/回读时界面看着"凭据几乎没拿到"。
+# 现在的行为：超过上限时显式标注 truncated=true + 原始字节数（不静默截断）；
+# 真正的大结果由服务端外置成句柄（见 mcp.result_dir），用 result_read 分页回读，
+# 不把 tasks 表撑大。<=0 回落默认值（不是"不限制"）。
+task:
+    output_max_bytes: 262144
 # ─── 杀软对抗能力分级（AV-Ops，v1.4.0 S6）────────────────────────────────────
 # 把既有的 6 条链（av_detect / edr_blind / edr_kill / byovd_* / ppl_kill / process_kill）
 # 收进一个分级、可审计、fail-closed 的入口：
