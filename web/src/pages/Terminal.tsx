@@ -11,6 +11,54 @@ interface Message {
   timestamp: Date
 }
 
+/** 终端页输出持久化（v1.5.0 / issue #21-3）：按会话存本地，切菜单/刷新后回填。 */
+const TERM_HISTORY_PREFIX = 'toshell-term-page:'
+const TERM_HISTORY_MAX_MSGS = 300
+
+function historyKey(sessionId: string) {
+  return TERM_HISTORY_PREFIX + sessionId
+}
+
+function loadHistory(sessionId: string): Message[] | null {
+  try {
+    const raw = localStorage.getItem(historyKey(sessionId))
+    if (!raw) return null
+    const arr = JSON.parse(raw) as { id: string; type: Message['type']; content: string; timestamp: string }[]
+    if (!Array.isArray(arr) || arr.length === 0) return null
+    return arr.map((m) => ({
+      id: m.id,
+      type: m.type,
+      content: m.content,
+      timestamp: new Date(m.timestamp),
+    }))
+  } catch {
+    return null
+  }
+}
+
+function saveHistory(sessionId: string, messages: Message[]) {
+  if (!sessionId) return
+  try {
+    const trimmed = messages.slice(-TERM_HISTORY_MAX_MSGS).map((m) => ({
+      id: m.id,
+      type: m.type,
+      content: m.content,
+      timestamp: m.timestamp.toISOString(),
+    }))
+    localStorage.setItem(historyKey(sessionId), JSON.stringify(trimmed))
+  } catch {
+    /* 配额/隐私模式：静默忽略 */
+  }
+}
+
+function clearHistory(sessionId: string) {
+  try {
+    if (sessionId) localStorage.removeItem(historyKey(sessionId))
+  } catch {
+    /* ignore */
+  }
+}
+
 export function Terminal() {
   const [sessions, setSessions] = useState<Session[]>([])
   const [selectedSession, setSelectedSession] = useState<string>('')
@@ -61,7 +109,8 @@ export function Terminal() {
     pollAbortRef.current = null
     sessionBoundRef.current = selectedSession
     setExecuting(false)
-    setMessages([{
+    const saved = loadHistory(selectedSession)
+    setMessages(saved ?? [{
       id: Date.now().toString(),
       type: 'system',
       content: `已切换到会话 ${selectedSession}，可输入命令执行`,
@@ -71,6 +120,15 @@ export function Terminal() {
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
+  }, [messages])
+
+  // 输出落盘：切菜单/刷新/重连后能恢复。
+  // 关键：写到 sessionBoundRef（"这些消息属于哪个会话"），而不是 selectedSession。
+  // 否则切会话的那一帧会把上一个会话的消息写进新会话的 key（跨会话串台）。
+  useEffect(() => {
+    const sid = sessionBoundRef.current
+    if (!sid) return
+    saveHistory(sid, messages)
   }, [messages])
 
   // 卸载时中止轮询（防组件销毁后继续 setState）
@@ -181,11 +239,12 @@ export function Terminal() {
   }
 
   const clearTerminal = () => {
+    clearHistory(selectedSession)
     setMessages([
       {
         id: Date.now().toString(),
         type: 'system',
-        content: '终端已清空',
+        content: '终端已清空（本地历史也已删除）',
         timestamp: new Date(),
       },
     ])
