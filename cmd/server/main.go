@@ -712,21 +712,6 @@ func registerDefaultListener(cfg *config.Config, db *database.Database) {
 
 	id := fmt.Sprintf("default-%s-%d", cfg.Listener.Host, cfg.Listener.Port)
 
-	existing, err := db.ListListeners()
-	if err != nil {
-		logging.Warn("server", "Failed to list listeners for default registration: %v", err)
-		return
-	}
-	for _, l := range existing {
-		if l.ID == id {
-			// Already registered; keep its runtime status in sync.
-			if l.Status != "running" {
-				_ = db.UpdateListenerStatus(id, "running")
-			}
-			return
-		}
-	}
-
 	protocol := cfg.Listener.Protocol
 	if protocol == "" {
 		protocol = "websocket"
@@ -734,6 +719,43 @@ func registerDefaultListener(cfg *config.Config, db *database.Database) {
 	listenerType := "http"
 	if protocol == "tcp" {
 		listenerType = "tcp"
+	}
+
+	existing, err := db.ListListeners()
+	if err != nil {
+		logging.Warn("server", "Failed to list listeners for default registration: %v", err)
+		return
+	}
+	for _, l := range existing {
+		if l.ID == id {
+			// Already registered. 除了同步运行状态，还要把行内容与配置对齐：
+			// 用户改过 listener.protocol / 端口 / public_host（例如从 http 测完改回 tcp），
+			// 旧逻辑只更新 status，界面就会一直显示过期的协议和对外地址。
+			changed := false
+			if l.Protocol != protocol || l.Type != listenerType {
+				l.Protocol, l.Type = protocol, listenerType
+				changed = true
+			}
+			if l.BindAddr != cfg.Listener.Host || l.BindPort != cfg.Listener.Port {
+				l.BindAddr, l.BindPort = cfg.Listener.Host, cfg.Listener.Port
+				changed = true
+			}
+			if l.PublicAddr != cfg.Listener.PublicHost {
+				l.PublicAddr = cfg.Listener.PublicHost
+				changed = true
+			}
+			if changed {
+				if err := db.UpdateListener(l); err != nil {
+					logging.Warn("server", "Failed to sync default listener %s: %v", id, err)
+				} else {
+					logging.Info("server", "Default listener synced: %s:%d (%s)", l.BindAddr, l.BindPort, l.Protocol)
+				}
+			}
+			if l.Status != "running" {
+				_ = db.UpdateListenerStatus(id, "running")
+			}
+			return
+		}
 	}
 
 	info := &types.ListenerInfo{
