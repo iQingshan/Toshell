@@ -601,6 +601,12 @@ func (s *Server) setupRoutes() {
 	api.HandleFunc("/copilot/playbooks", s.listPlaybooksHandler).Methods("GET")
 	// v1.5.1（issue #21-4）：副驾驶会话持久化（列表/读/写/删）
 	api.HandleFunc("/copilot/conversations", s.listCopilotConversationsHandler).Methods("GET")
+	// v1.5.0：C2-Agent（目标式自主执行）
+	api.HandleFunc("/agentx/goals", s.startAgentXGoalHandler).Methods("POST")
+	api.HandleFunc("/agentx/goals", s.listAgentXGoalsHandler).Methods("GET")
+	api.HandleFunc("/agentx/goals/{id}", s.getAgentXGoalHandler).Methods("GET")
+	api.HandleFunc("/agentx/goals/{id}/cancel", s.cancelAgentXGoalHandler).Methods("POST")
+	api.HandleFunc("/agentx/goals/{id}/report", s.agentXReportHandler).Methods("GET")
 	api.HandleFunc("/copilot/conversations", s.upsertCopilotConversationHandler).Methods("POST")
 	api.HandleFunc("/copilot/conversations/{id}", s.getCopilotConversationHandler).Methods("GET")
 	api.HandleFunc("/copilot/conversations/{id}", s.deleteCopilotConversationHandler).Methods("DELETE")

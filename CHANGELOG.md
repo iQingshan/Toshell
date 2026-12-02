@@ -25,6 +25,13 @@
 **未包含（排在 v1.5.1）**：终端输出历史持久化、副驾驶多会话持久化、C2-Agent 的图/planner/worker、免杀 Tier 1/2。
 
 
+**C2-Agent（目标式自主执行，SOLUTION B 轨 M1）**
+- 新增四张表：`agentx_goals` / `agentx_intents` / `agentx_facts` / `agentx_evidence`，一次目标的意图、执行结果、事实与证据全部落库。
+- API：`POST /api/v1/agentx/goals`（下达目标）、`GET /api/v1/agentx/goals`、`GET /{id}`、`POST /{id}/cancel`、`GET /{id}/report`（markdown 报告）。
+- 计划器：有 LLM 时用 LLM 把目标拆成 ≤8 条意图（JSON），否则用确定性拆解（会话枚举 → 任务回查 → 可达性自检）。
+- 执行器：串行执行意图，**只自动执行 LevelRead 工具**；confirm/danger 工具标 skipped 并写明“需人审批”（不会自己跑飞）。
+- 每步产生一条带 sha256 的证据 + 一条事实；报告可直接导出（实测：3 条意图 → 3 条证据 → 1370 字符报告）。
+
 **后续同版补齐（均属 v1.5.0，未单独升版）**
 （issue #21 剩余两条 + 会话与历史持久化）
 

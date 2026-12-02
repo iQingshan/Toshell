@@ -105,6 +105,20 @@
 
 ---
 
+## P. C2-Agent（目标式自主执行）
+
+> 前提：服务端有数据库（默认就有）。下面用 `X-API-Key` 或登录 JWT 都行。
+> `BASE=http://<面板IP>:<api_port>`、`KEY=<server.yaml 的 api_keys 之一>`
+
+| # | 操作 | 期望 | 状态 |
+|---|---|---|---|
+| P1 | `curl -X POST $BASE/api/v1/agentx/goals -H "X-API-Key: $KEY" -d '{"objective":"看看会话、最近任务和上线可达性"}'` | 返回 `{"goal_id":"goal-...","intents":N,"status":"running"}` | ☐ |
+| P2 | `curl $BASE/api/v1/agentx/goals/{id}` | `intents` 里每条状态为 `done`（只读工具）；`evidence` 每条带 64 位 `sha256`；`facts` 有对应观察 | ☐ |
+| P3 | `curl $BASE/api/v1/agentx/goals/{id}/report` | 返回 markdown：目标 / 意图表 / 事实列表 / 证据（带 sha256） | ☐ |
+| P4 | 目标里写“给我出个载荷”（会需要 payload_build） | 该意图状态为 **skipped**，说明“需要人审批”，**不会**自动编译 | ☐ |
+| P5 | `curl -X POST $BASE/api/v1/agentx/goals/{id}/cancel` | 状态变 `cancelled`；已执行的证据不丢 | ☐ |
+| P6 | 断开 LLM（清空 ai.base_url）后再下 P1 | 仍能跑完确定性的 3 条意图（不依赖 LLM） | ☐ |
+
 ## 验收记录（你填）
 
 | 组 | 通过项 / 总项 | 备注 |
@@ -217,7 +231,7 @@
 
 | 项目 | 计划 |
 |---|---|
-| C2-Agent：战场图/行动图、planner/worker/guard、trace 检索（SOLUTION B 轨 M1–M3） | v1.6.0 |
+| C2-Agent M2/M3：并发 worker、人工审批回路、trace 检索与多目标编排 | v1.6.0 |
 | 免杀 Tier 1/2：导入表瘦身、间接 syscall、ETW/AMSI、sleep 混淆、默认交付 loader | v1.6.0 |
 | Agent 工具第三批：`shell_*`、`module_exec`、`evidence_collect`、`report_generate` | v1.6.0 |
 | 轮询 Shell 的延迟提示文案 | v1.5.3 |
