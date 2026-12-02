@@ -124,3 +124,6 @@ Toshell_AUDIT_*.md
 .tmp-v/
 .tmp-x/
 .tmp-a/
+.tmp-iss/
+
+.tmp-g/

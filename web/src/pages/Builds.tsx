@@ -319,7 +319,7 @@ export function Builds() {
     // Evasion defaults
     xor_encrypt: false,
     xor_key_size: 16,
-    garble_enabled: true,
+    garble_enabled: false,
     upx_enabled: false,
     // 主动反沙箱进程检测：默认关闭（会被国产杀软主动防御拦截，见服务端说明）
     evasion_scan: false,
