@@ -93,7 +93,6 @@
 | 🚫 终端输出历史持久化 / 清理（#21-3） | v1.5.1 |
 | 🚫 副驾驶多会话持久化 / 清理（#21-4） | v1.5.1 |
 | 🚫 轮询模式 Shell 的"延迟提示"UI 文案 | v1.5.1（A6 先保证能用） |
-| 🚫 C2-Agent 的图 / planner / worker / guard（`docs/SOLUTION-v1.5.md` B 轨） | v1.6.0 |
 | 🚫 免杀 Tier 1/2（导入表瘦身、间接 syscall、ETW/AMSI、sleep 混淆） | v1.5.1 / v1.6.0 |
 | 🚫 默认档位改成 light、默认交付 loader | 需你拍板（改动大，见 `docs/SOLUTION-v1.5.md` C3） |
 
@@ -104,22 +103,6 @@
 任何一步不符合预期：停掉服务端，用上一版 `toserver.exe`（`release/release-zips/` 里 v1.4.3 包或你手上的旧 exe）替换回来即可；配置文件向后兼容（本版只**新增**了 `nullable` 字段，没有删除/重命名键）。
 
 ---
-
-## P. C2-Agent（目标式自主执行）
-
-> 前提：服务端有数据库（默认就有）。下面用 `X-API-Key` 或登录 JWT 都行。
-> `BASE=http://<面板IP>:<api_port>`、`KEY=<server.yaml 的 api_keys 之一>`
-
-| # | 操作 | 期望 | 状态 |
-|---|---|---|---|
-| P1 | `curl -X POST $BASE/api/v1/agentx/goals -H "X-API-Key: $KEY" -d '{"objective":"看看会话、最近任务和上线可达性"}'` | 返回 `{"goal_id":"goal-...","intents":N,"status":"running"}` | ☐ |
-| P2 | `curl $BASE/api/v1/agentx/goals/{id}` | `intents` 里每条状态为 `done`（只读工具）；`evidence` 每条带 64 位 `sha256`；`facts` 有对应观察 | ☐ |
-| P3 | `curl $BASE/api/v1/agentx/goals/{id}/report` | 返回 markdown：目标 / 意图表 / 事实列表 / 证据（带 sha256） | ☐ |
-| P4 | 目标里写“给我出个载荷”（会需要 payload_build） | 该意图状态为 **skipped**，说明“需要人审批”，**不会**自动编译 | ☐ |
-| P5 | `curl -X POST $BASE/api/v1/agentx/goals/{id}/cancel` | 状态变 `cancelled`；已执行的证据不丢 | ☐ |
-| P7 | 目标写“给我出个 linux 载荷”，等只读意图跑完后，对 `payload_build` 那条 skipped 意图调 `approve`（`{"allow":true}`） | 返回 `approved`；随后该意图变为 running→done（构建需数十秒），证据里出现 `payload_build` 的 sha256；若调 `allow:false` 则永久 skipped | ☐ |
-| P8 | 打开控制台左侧「C2-Agent」页 | 能下达目标、看到目标列表与意图表；skipped 行有 ✔/✘ 按钮（批准后自动继续）；能点「生成报告」看到 markdown | ☐ |
-| P6 | 断开 LLM（清空 ai.base_url）后再下 P1 | 仍能跑完确定性的 3 条意图（不依赖 LLM） | ☐ |
 
 ## 验收记录（你填）
 
@@ -176,7 +159,6 @@
 | 项目 | 计划 |
 |---|---|
 | 🚫 轮询模式 Shell 的"延迟 ~1s"UI 文案（功能已可用，提示文案待补） | v1.5.2 |
-| 🚫 C2-Agent：战场图/行动图、planner/worker/guard、trace 检索（`docs/SOLUTION-v1.5.md` B 轨） | v1.6.0 |
 | 🚫 免杀 Tier 1/2：导入表瘦身、间接 syscall、ETW/AMSI、sleep 混淆、默认交付 loader | v1.6.0 |
 | 🚫 Agent 工具面补齐（payload_build / 批量下发 / 可达性诊断等，见 `docs/AGENT-PLAN.md` L1） | v1.6.0 |
 
@@ -233,7 +215,6 @@
 
 | 项目 | 计划 |
 |---|---|
-| C2-Agent M2/M3：并发 worker、人工审批回路、trace 检索与多目标编排 | v1.6.0 |
 | 免杀 Tier 1/2：导入表瘦身、间接 syscall、ETW/AMSI、sleep 混淆、默认交付 loader | v1.6.0 |
 | Agent 工具第三批：`shell_*`、`module_exec`、`evidence_collect`、`report_generate` | v1.6.0 |
 | 轮询 Shell 的延迟提示文案 | v1.5.3 |

@@ -379,6 +379,15 @@ var residentSystemPrompt = "你是 ToShell C2 平台的 AI 副驾驶（agent）�
 	"不要逐个手工重复下发命令。\n" +
 	"自主原则：收到目标时先识别信息缺口并补齐（session_context/intel_query/侦察类），再决定行动，无需每步征询用户；" +
 	"信息不足时先深入获取，不要臆测。\n" +
+	"【载荷与批量（v1.5.0 新增能力）】\n" +
+	"  - 用户要「出/生成/构建载荷」时用 **payload_build**（参数：os/arch/format/profile/protocol/server_url，均可省）；" +
+	"它是真编译、耗时数十秒，返回 id/size/sha256/download_url/hosted_url。**不要**用 exec 去拼 go build。\n" +
+	"  - 构建失败要原样转述错误（如缺 mingw 的 DLL、缺 upx/garble），并给出可操作建议（换 format=exe、装工具链或改 builder.mingw_gcc_path）。\n" +
+	"  - 用户要「给这几台/所有机器一起执行」时用 **sessions_bulk_command**（session_ids 逗号分隔或 all=true，上限 200）；" +
+	"返回逐台 task_id/失败原因，汇总时按成功/失败分组，不要只说\u201c已下发\u201d。\n" +
+	"  - 需要历史证据/回执时用 **task_history**（可按 session_id、keyword 过滤），拿到的是输出摘要（前 300 字），要全文用 result_read 回读。\n" +
+	"  - 目标不上线、连不上、CDN/证书可疑时**先调 reachability_diag**（只读自检：协议/端口/public_host/TLS 证书指纹/实际监听器/托管配置），" +
+	"把 findings 原文转述给用户，再决定改配置还是改载荷。\n" +
 	"【目标驱动】收到一个**复杂/多步目标**时，按以下方式自主推进，无需用户逐步指导：\n" +
 	"  ① 先在回复开头输出**【执行计划】**（编号 1. 2. 3.… 列出要做的步骤），再开始执行；\n" +
 	"  ② 逐步执行：每完成一步用工具拿真实结果，简短标注该步状态（如「步骤2 ✅」）；\n" +
@@ -2240,6 +2249,8 @@ var agentToolNames = []string{
 	"user_info", "system_info", "service_list", "check_av",
 	"net_info", "net_connections", "env_vars", "scheduled_tasks",
 	"result_read",
+	// v1.5.0：副驾驶能力补齐（出载荷 / 多机下发 / 证据回查 / 上线可达性自检）
+	"payload_build", "sessions_bulk_command", "task_history", "reachability_diag",
 }
 
 // toolSchemas 将工具注册表映射为 OpenAI function calling schema。

@@ -22,20 +22,14 @@
 - 构建响应新增 `evasion_selfcheck`：如实列出档位、Go 指纹擦除、字符串混淆、garble/UPX、PE 资源、签名状态，不做承诺只回答"做了什么"。
 - 构建页 `garble` 默认开启（本机不可用时仍自动禁用）。
 
-**未包含（排在 v1.5.1）**：终端输出历史持久化、副驾驶多会话持久化、C2-Agent 的图/planner/worker、免杀 Tier 1/2。
 
 
-**C2-Agent（目标式自主执行，SOLUTION B 轨 M1）**
-- 新增四张表：`agentx_goals` / `agentx_intents` / `agentx_facts` / `agentx_evidence`，一次目标的意图、执行结果、事实与证据全部落库。
-- API：`POST /api/v1/agentx/goals`（下达目标）、`GET /api/v1/agentx/goals`、`GET /{id}`、`POST /{id}/cancel`、`GET /{id}/report`（markdown 报告）。
-- 计划器：有 LLM 时用 LLM 把目标拆成 ≤8 条意图（JSON），否则用确定性拆解（会话枚举 → 任务回查 → 可达性自检）。
-- 执行器：串行执行意图，**只自动执行 LevelRead 工具**；confirm/danger 工具标 skipped 并写明“需人审批”（不会自己跑飞）。
-- 每步产生一条带 sha256 的证据 + 一条事实；报告可直接导出（实测：3 条意图 → 3 条证据 → 1370 字符报告）。
-- **审批回路（M2）**：`POST /api/v1/agentx/goals/{id}/intents/{intentID}/approve`（`{"allow":true|false}`）。
-  被标 skipped 的意图经人工批准后重置为 pending 并打 `override` 标记，worker 继续执行；拒绝则永久跳过。
-  计划器还会在目标提到“载荷/payload”时追加一条 `payload_build` 意图（默认 skipped，批准后才真编译）。
-- **控制台页面**：新增「C2-Agent」页（左侧目标列表 / 右侧意图表 + 事实 + 证据 sha256 + 报告），
-  支持下达目标、每 3 秒自动刷新、对 skipped 意图一键批准/拒绝、导出 markdown 报告。
+**AI 副驾驶增强（v1.5.0）**
+- 工具面补齐并**开放给副驾驶**：`payload_build`（一句话出载荷，danger 需审批）、`sessions_bulk_command`（多机下发）、
+  `task_history`（按会话/关键字回查历史任务与输出摘要）、`reachability_diag`（只读自检"为什么不上线"）。
+- 提示词新增使用规则：要载荷用 payload_build（不是拼 go build）；多机用 bulk 并按成功/失败分组汇报；
+  要证据用 task_history（全文用 result_read 回读）；不上线先跑 reachability_diag 并把 findings 原文转述。
+- 工具 schema 全部由 `mcp.ToolDef` 注册表生成（不再有第三份手写元数据），新增工具自动进 AI 与对外 MCP。
 
 **后续同版补齐（均属 v1.5.0，未单独升版）**
 （issue #21 剩余两条 + 会话与历史持久化）

@@ -52,7 +52,6 @@ export const zhDict: Dict = {
   'nav.logs': '日志',
   'nav.timeline': '时间线',
   'nav.copilot': '副驾驶',
-  'nav.agentx': 'C2-Agent',
   'nav.settings': '设置',
   'nav.about': '关于',
   // 主题
@@ -106,7 +105,6 @@ export const enDict: Dict = {
   'nav.logs': 'Logs',
   'nav.timeline': 'Timeline',
   'nav.copilot': 'Copilot',
-  'nav.agentx': 'C2-Agent',
   'nav.settings': 'Settings',
   'nav.about': 'About',
   'theme.toLight': 'Switch to light mode',

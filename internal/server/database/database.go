@@ -170,8 +170,6 @@ func (d *Database) initTables() error {
 	// v1.5.1：副驾驶会话持久化（issue #21-4）
 	queries = append(queries, CopilotConversationSchema...)
 
-	// v1.5.0：C2-Agent（目标/意图/事实/证据）
-	queries = append(queries, AgentXSchema...)
 
 	for _, query := range queries {
 		if _, err := d.db.Exec(query); err != nil {
@@ -182,10 +180,6 @@ func (d *Database) initTables() error {
 	// Migrations for existing databases
 	// sessions.comment was added later; add it if missing
 	if err := d.migrateAddColumn("sessions", "comment", "TEXT"); err != nil {
-		return err
-	}
-	// v1.5.0：AgentX 意图的“人工批准后强制执行”标记（老库升级时补列）
-	if err := d.migrateAddColumn("agentx_intents", "override", "INTEGER DEFAULT 0"); err != nil {
 		return err
 	}
 	// listeners.public_addr was added later; add it if missing

@@ -938,57 +938,6 @@ export const copilotApi = {
 
 // ─── 异步自主 Agent ─────────────────────────────────────────────────
 // 非阻塞：agentChat 立即返回 run_id，事件经 SSE 流式推送，可实时渲染思考与工具步骤。
-/** C2-Agent（v1.5.0）：目标 / 意图 / 事实 / 证据 */
-export interface AgentXGoal {
-  id: string
-  objective: string
-  status: string
-  stop_reason?: string
-  created_at: number
-  updated_at: number
-}
-export interface AgentXIntent {
-  id: number
-  goal_id: string
-  seq: number
-  title: string
-  tool: string
-  params_json: string
-  why?: string
-  status: string
-  result_summary?: string
-  error?: string
-}
-export interface AgentXFact {
-  id: number
-  goal_id: string
-  intent_id?: number
-  kind: string
-  content: string
-  created_at: number
-}
-export interface AgentXEvidence {
-  id: number
-  goal_id: string
-  intent_id?: number
-  source: string
-  sha256?: string
-  content: string
-  created_at: number
-}
-
-export const agentxApi = {
-  start: (objective: string, maxSteps = 5) =>
-    api.post<{ goal_id: string; status: string; intents: number }>('/agentx/goals', { objective, max_steps: maxSteps }),
-  list: () => api.get<{ goals: AgentXGoal[]; count: number }>('/agentx/goals'),
-  get: (id: string) =>
-    api.get<{ goal: AgentXGoal; intents: AgentXIntent[]; facts: AgentXFact[]; evidence: AgentXEvidence[] }>(`/agentx/goals/${id}`),
-  approve: (goalId: string, intentId: number, allow: boolean) =>
-    api.post<{ intent_id: number; status: string }>(`/agentx/goals/${goalId}/intents/${intentId}/approve`, { allow }),
-  cancel: (id: string) => api.post<{ goal_id: string; status: string }>(`/agentx/goals/${id}/cancel`),
-  report: (id: string) => api.get<{ goal_id: string; markdown: string }>(`/agentx/goals/${id}/report`),
-}
-
 export const agentApi = {
   /** 副驾驶会话持久化（v1.5.1 / issue #21-4） */
   listConversations: () =>

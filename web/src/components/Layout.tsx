@@ -19,7 +19,6 @@ import {
   Layers,
   Info,
   Sparkles,
-  Bot,
   Clock,
   Wifi,
 } from 'lucide-react'
@@ -69,7 +68,6 @@ const navGroups: NavGroup[] = [
       { path: '/logs', icon: <FileText size={20} />, tKey: 'nav.logs' },
       { path: '/timeline', icon: <Clock size={20} />, tKey: 'nav.timeline' },
       { path: '/copilot', icon: <Sparkles size={20} />, tKey: 'nav.copilot' },
-      { path: '/agentx', icon: <Bot size={20} />, tKey: 'nav.agentx' },
     ],
   },
   {
