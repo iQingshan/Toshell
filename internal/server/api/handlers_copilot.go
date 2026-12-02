@@ -11,6 +11,7 @@ import (
 
 	"toshell/internal/server/ai"
 	"toshell/internal/server/config"
+	"toshell/internal/server/logging"
 )
 
 // ─── AI 副驾驶：聊天端点 ─────────────────────────────────────────────
@@ -238,6 +239,15 @@ func lastUserMessages(msgs []ai.Message) []ai.Message {
 
 // runAgentAsync 后台启动 run；受并发上限约束（超出则等一个 slot 释放）。
 func (s *Server) runAgentAsync(parent context.Context, run *ai.AgentRun) {
+	// 异步 agent 运行是独立 goroutine：这里必须有 recover，否则任何一次运行时 panic
+	// （工具实现里的空指针、越界、nil map 等）都会直接 kill 整个服务端，导致所有会话丢失
+	// （issue #21-5 的现场现象）。工具入口已单独兜底，这里再兜一层"循环/编排"层。
+	defer func() {
+		if r := recover(); r != nil {
+			logging.Error("copilot", "agent run panic（已隔离，服务端继续运行）：run=%s err=%v", run.ID, r)
+			run.EmitEvent(ai.AgentEventError, map[string]interface{}{"message": "agent 执行异常（已隔离）"}, fmt.Sprint(r))
+		}
+	}()
 	cp := s.copilot
 	if cp == nil {
 		return

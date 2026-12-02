@@ -139,6 +139,7 @@ func (s *Server) shellWebSocketHandler(w http.ResponseWriter, r *http.Request) {
 
 	// 输出 writer goroutine：conn 关闭或 done 触发即退出，
 	// 不再永久阻塞泄漏（此前 select 无退出分支，每次 shell 泄漏 1 goroutine）
+	hinted := false // 只提示一次（轮询通道首屏慢 / 载荷不支持交互式 Shell）
 	go func() {
 		defer func() { recover() }() // conn 并发写 panic 兜底
 		for {
@@ -149,7 +150,18 @@ func (s *Server) shellWebSocketHandler(w http.ResponseWriter, r *http.Request) {
 				if err := conn.WriteMessage(1, data); err != nil {
 					return
 				}
-			case cwd := <-cwdChan:
+			case <-time.After(15 * time.Second):
+			// 轮询通道（http/https）下 Shell 依赖"下一次心跳带走命令 + 回执随结果回来"，
+			// 首屏回显可能十几秒才到；若一直没有任何输出，界面会永远停在"连接中"。
+			// 这里只提示一次，不改协议：让人知道是"慢"还是"载荷不支持交互式 Shell"。
+			if !hinted {
+				hinted = true
+				_ = conn.WriteMessage(1, []byte("\r\n[提示] 15 秒内没有收到目标回显：\r\n"+
+					"  · http/https 轮询通道的交互延迟约 1 秒，命令要等下一次心跳才下发；\r\n"+
+					"  · 若目标载荷是 light 档或未编译交互式 Shell 能力，本面板不会有输出（改用 TCP/WS 通道或重新构建 full 档载荷）；\r\n"+
+					"  · 仍无输出可在「任务」里看是否有相关任务失败原因。\r\n"))
+			}
+		case cwd := <-cwdChan:
 				if err := conn.WriteMessage(1, []byte(cwdMarker+cwd)); err != nil {
 					return
 				}
