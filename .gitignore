@@ -23,6 +23,9 @@ implants/
 configs/server.yaml
 release/configs/server.yaml
 configs/local.yaml
+# 本地改动前的配置备份（同样含真实密钥，绝不提交）
+configs/*.bak-*
+release/configs/*.bak-*
 
 # ── 测试 / 回归残留 ──
 .regress_hm/
