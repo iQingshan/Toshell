@@ -347,7 +347,7 @@ export function Sessions() {
   // 后端心跳只更新 LastSeen 不推送事件，仅靠 WebSocket 无法刷新心跳列）
   useEffect(() => {
     fetchSessions()
-    const interval = setInterval(fetchSessions, 10000)
+    const interval = setInterval(() => { if (document.hidden) return; fetchSessions() }, 10000)
     return () => clearInterval(interval)
   }, [fetchSessions])
 

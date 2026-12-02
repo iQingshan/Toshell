@@ -8,7 +8,7 @@ import { useCopilotStore } from '../stores/copilotStore'
 import type { CopilotMsg, AgentAct } from '../stores/copilotStore'
 import { filterRoundTimeline } from './agentRound'
 import type { RoundBaseline, RunTimelineEvent } from './agentRound'
-import { markdown } from '../utils/markdown'
+import { markdownCached as markdown } from '../utils/markdown'
 import './Copilot.css'
 
 /** AI 副驾驶：LLM 聊天面板（工具调用轨迹可视化，会话记录跨页面保留） */
@@ -178,7 +178,7 @@ export function Copilot() {
         }
       } catch { /* 静默 */ }
     }
-    const iv = setInterval(refresh, 10000)
+    const iv = setInterval(() => { if (document.hidden) return; refresh() }, 10000)
     return () => clearInterval(iv)
   }, [])
 
@@ -192,7 +192,7 @@ export function Copilot() {
       } catch { /* 静默 */ }
     }
     load()
-    const iv = setInterval(load, 8000)
+    const iv = setInterval(() => { if (document.hidden) return; load() }, 8000)
     return () => clearInterval(iv)
   }, [])
 
@@ -258,7 +258,7 @@ export function Copilot() {
       } catch { /* 轮询失败静默，下轮重试 */ }
     }
     load()
-    const iv = setInterval(load, 3000)
+    const iv = setInterval(() => { if (document.hidden) return; load() }, 3000)
     return () => clearInterval(iv)
   }, [playbooks, addMessage, status])
 
@@ -464,6 +464,30 @@ export function Copilot() {
   //         ③ 上一轮遗留的连接（含其重连）被本轮代次挡在气泡外，并会被 streamAgent 主动断开。
   //   丢事件：水位线同时消除了"运行中的 run 从当前开始"语义——连接建立前已 emit 的增量会按
   //         `snap.After(lastID)` 补发；真正补不上的缺口仍由服务端 resync 显式告知并拉 run 详情对齐。
+  // 流式渲染节流（v1.5.0 前端卡顿优化）：
+  // 以前每个 token 都 appendToLast → 整页重渲染 + 重新跑 markdown 解析，
+  // 长回答时 CPU 打满、输入框都卡。现在把增量攒进 ref，60ms 合并一次写入。
+  const pendingTextRef = useRef('')
+  const flushTimerRef = useRef<number | null>(null)
+  const flushPendingText = () => {
+    flushTimerRef.current = null
+    const chunk = pendingTextRef.current
+    pendingTextRef.current = ''
+    if (!chunk) return
+    const s = useCopilotStore.getState()
+    const cur = s.messages[s.messages.length - 1]?.content || ''
+    s.appendToLast({
+      role: 'assistant',
+      content: (cur + chunk).replace(/\n{3,}/g, '\n\n'),
+      thinking: false,
+      streaming: true,
+    })
+  }
+  const scheduleFlush = () => {
+    if (flushTimerRef.current !== null) return
+    flushTimerRef.current = window.setTimeout(flushPendingText, 60)
+  }
+
   const handleAgentEvent = (ev: AgentStreamEvent) => {
     const s = useCopilotStore.getState()
     switch (ev.event) {
@@ -478,10 +502,9 @@ export function Copilot() {
           if (ev.data.length > 0 && ev.data.replace(/\s/g, '') === '') {
             break
           }
-          const cur = s.messages[s.messages.length - 1]?.content || ''
-          // 折叠连续换行：把 3+ 个连续 \n 压成 2 个（markdown 段落分隔）
-          const merged = (cur + ev.data).replace(/\n{3,}/g, '\n\n')
-          s.appendToLast({ role: 'assistant', content: merged, thinking: false, streaming: true })
+          // 攒起来由 scheduleFlush 合并写入（60ms 一批），避免每 token 一次全页重渲染
+          pendingTextRef.current += ev.data
+          scheduleFlush()
         }
         break
       case 'tool_start':
@@ -491,6 +514,12 @@ export function Copilot() {
         s.appendToLast({ role: 'assistant', thinking: false, streaming: true })
         break
       case 'final':
+        if (flushTimerRef.current !== null) {
+          window.clearTimeout(flushTimerRef.current)
+          flushTimerRef.current = null
+        }
+        pendingTextRef.current = ''
+
         // 最终答复：整体替换（折叠连续空行）
         s.appendToLast({ role: 'assistant', content: (ev.data || '').replace(/\n{3,}/g, '\n\n'), thinking: false, streaming: true })
         break

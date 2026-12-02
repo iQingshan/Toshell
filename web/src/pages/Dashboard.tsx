@@ -139,7 +139,7 @@ export function Dashboard() {
   useEffect(() => {
     fetchData()
     loadCopilot()
-    const interval = setInterval(() => { if (!wsConnectedRef.current) fetchData() }, 5000)
+    const interval = setInterval(() => { if (document.hidden) return; if (!wsConnectedRef.current) fetchData() }, 5000)
     return () => clearInterval(interval)
   }, [fetchData, loadCopilot])
 
@@ -274,7 +274,7 @@ export function Dashboard() {
                     formatter={(v: number) => [`${v} 个`, '上线']}
                     labelFormatter={(l) => `时间 ${l}`}
                   />
-                  <Area type="monotone" dataKey="count" stroke="#6366f1" strokeWidth={2} fillOpacity={1} fill="url(#colorSessions)" />
+                  <Area isAnimationActive={false} type="monotone" dataKey="count" stroke="#6366f1" strokeWidth={2} fillOpacity={1} fill="url(#colorSessions)" />
                 </AreaChart>
               </ResponsiveContainer>
             </div>

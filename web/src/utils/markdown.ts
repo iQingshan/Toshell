@@ -29,6 +29,36 @@ function table(rows: string[]): string {
   return `<table>${tr}</table>`
 }
 
+/**
+ * markdown 渲染缓存（v1.5.0 前端卡顿优化）。
+ *
+ * 为什么：Copilot 每次重渲染（输入框打字、2s 轮询刷新 acts、流式增量）都会把**所有**
+ * 历史消息重新跑一遍 markdown 解析 + 正则替换；长对话 + 长回答时这是主要卡顿来源。
+ * 这里用一个小 LRU（按内容字符串做键）把结果缓存起来：内容没变就直接命中。
+ *
+ * 注意：缓存只对"已定稿"的内容有意义；流式中的消息内容每批都变，命中率天然低，
+ * 但那部分由 60ms 节流控制频率，不会打满 CPU。
+ */
+const MD_CACHE_MAX = 80
+const mdCache = new Map<string, string>()
+
+export function markdownCached(src: string): string {
+  const hit = mdCache.get(src)
+  if (hit !== undefined) {
+    // LRU：命中后挪到队尾
+    mdCache.delete(src)
+    mdCache.set(src, hit)
+    return hit
+  }
+  const out = markdown(src)
+  mdCache.set(src, out)
+  if (mdCache.size > MD_CACHE_MAX) {
+    const oldest = mdCache.keys().next().value
+    if (oldest !== undefined) mdCache.delete(oldest)
+  }
+  return out
+}
+
 export function markdown(src: string): string {
   if (!src) return ''
   try {
