@@ -529,7 +529,7 @@ func plausibleDecodedText(s string) bool {
 	for _, r := range s {
 		total++
 		switch {
-		case r == '\ufeff' || r == '\ufffd':
+		case r == '﻿' || r == '�':
 			return false
 		case r == '\t':
 			good++
@@ -896,7 +896,7 @@ func buildRDPEntry(cred *CREDENTIAL_W) map[string]string {
 	}
 
 	// CredentialBlob：domain_password 是 UTF-16LE 口令，generic 可能是任意字节。
-	// 旧实现直接 string(blob)，UTF-16 的 0 字节会被塞进 JSON（"p\u0000a\u0000…"），
+	// 旧实现直接 string(blob)，UTF-16 的 0 字节会被塞进 JSON（"p a …"），
 	// 看起来就是一串乱码。这里统一走 decodeCredentialBlob 判定。
 	password := ""
 	if cred.CredentialBlobSize > 0 && cred.CredentialBlob != nil {

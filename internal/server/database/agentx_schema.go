@@ -1,10 +1,10 @@
 package database
 
-// C2-Agent \u7684\u6301\u4e45\u5316\u5c42\uff08v1.5.0\uff0cSOLUTION B \u8f68 M1\uff09\u3002
+// C2-Agent 的持久化层（v1.5.0，SOLUTION B 轨 M1）。
 //
-// \u56db\u5f20\u8868\u5bf9\u5e94 ARTEX \u5f0f\u7684"\u884c\u52a8\u56fe"\uff1agoal\uff08\u76ee\u6807\uff09\u2192 intent\uff08\u610f\u56fe\uff09\u2192 fact / evidence\uff08\u4e8b\u5b9e\u4e0e\u8bc1\u636e\uff09\u3002
-// \u8bbe\u8ba1\u53d6\u820d\uff1a\u4e0d\u5efa\u56fe\u5f0f\u5b58\u50a8\uff08\u6ca1\u6709\u56fe\u6570\u636e\u5e93\uff09\uff0c\u7528\u5916\u952e + \u7d22\u5f15\u8868\u8fbe\u5c42\u7ea7\uff1b\u67e5\u8be2\u9762\u53ea\u6709
-// "\u6309 goal \u53d6\u5168\u90e8" \u4e0e"\u6309\u72b6\u6001\u53d6\u5f85\u6267\u884c"\uff0c\u8db3\u591f M1 \u7684\u89c4\u6a21\u3002
+// 四张表对应 ARTEX 式的"行动图"：goal（目标）→ intent（意图）→ fact / evidence（事实与证据）。
+// 设计取舍：不建图式存储（没有图数据库），用外键 + 索引表达层级；查询面只有
+// "按 goal 取全部" 与"按状态取待执行"，足够 M1 的规模。
 
 var AgentXSchema = []string{
 	`CREATE TABLE IF NOT EXISTS agentx_goals (
@@ -27,7 +27,8 @@ var AgentXSchema = []string{
 		result_summary TEXT,
 		error TEXT,
 		started_at INTEGER,
-		finished_at INTEGER
+		finished_at INTEGER,
+		override INTEGER DEFAULT 0
 	)`,
 	`CREATE TABLE IF NOT EXISTS agentx_facts (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -51,7 +52,7 @@ var AgentXSchema = []string{
 	`CREATE INDEX IF NOT EXISTS idx_agentx_evidence_goal ON agentx_evidence(goal_id)`,
 }
 
-// AgentXGoal \u4e00\u6b21"\u4efb\u52a1\u76ee\u6807"\u3002
+// AgentXGoal 一次"任务目标"。
 type AgentXGoal struct {
 	ID         string `json:"id"`
 	Objective  string `json:"objective"`
@@ -61,7 +62,7 @@ type AgentXGoal struct {
 	UpdatedAt  int64  `json:"updated_at"`
 }
 
-// AgentXIntent \u4e00\u4e2a"\u610f\u56fe"\uff08\u5bf9\u5e94\u4e00\u6b21\u5de5\u5177\u8c03\u7528\uff09\u3002
+// AgentXIntent 一个"意图"（对应一次工具调用）。
 type AgentXIntent struct {
 	ID            int64  `json:"id"`
 	GoalID        string `json:"goal_id"`
@@ -77,7 +78,7 @@ type AgentXIntent struct {
 	FinishedAt    int64  `json:"finished_at,omitempty"`
 }
 
-// AgentXFact \u4e00\u6761\u4e8b\u5b9e\uff08\u5982\uff1a\u5728 3 \u53f0\u4e3b\u673a\u4e0a\u53d6\u5230 whoami\uff09\u3002
+// AgentXFact 一条事实（如：在 3 台主机上取到 whoami）。
 type AgentXFact struct {
 	ID        int64  `json:"id"`
 	GoalID    string `json:"goal_id"`
@@ -87,7 +88,7 @@ type AgentXFact struct {
 	CreatedAt int64  `json:"created_at"`
 }
 
-// AgentXEvidence \u4e00\u6761\u8bc1\u636e\uff08\u5e26 sha256\uff0c\u652f\u6301\u62a5\u544a\u56de\u67e5\uff09\u3002
+// AgentXEvidence 一条证据（带 sha256，支持报告回查）。
 type AgentXEvidence struct {
 	ID        int64  `json:"id"`
 	GoalID    string `json:"goal_id"`
@@ -98,21 +99,21 @@ type AgentXEvidence struct {
 	CreatedAt int64  `json:"created_at"`
 }
 
-// CreateAgentXGoal \u843d\u5e93\u4e00\u4e2a\u76ee\u6807\u3002
+// CreateAgentXGoal 落库一个目标。
 func (d *Database) CreateAgentXGoal(g *AgentXGoal) error {
 	_, err := d.db.Exec(`INSERT INTO agentx_goals (id, objective, status, stop_reason, created_at, updated_at)
 		VALUES (?, ?, ?, ?, ?, ?)`, g.ID, g.Objective, g.Status, g.StopReason, g.CreatedAt, g.UpdatedAt)
 	return err
 }
 
-// UpdateAgentXGoalStatus \u66f4\u65b0\u76ee\u6807\u72b6\u6001\u3002
+// UpdateAgentXGoalStatus 更新目标状态。
 func (d *Database) UpdateAgentXGoalStatus(id, status, reason string, updatedAt int64) error {
 	_, err := d.db.Exec(`UPDATE agentx_goals SET status = ?, stop_reason = ?, updated_at = ? WHERE id = ?`,
 		status, reason, updatedAt, id)
 	return err
 }
 
-// ListAgentXGoals \u5217\u51fa\u76ee\u6807\uff08\u65b0\u7684\u5728\u524d\uff09\u3002
+// ListAgentXGoals 列出目标（新的在前）。
 func (d *Database) ListAgentXGoals(limit int) ([]*AgentXGoal, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 30
@@ -134,7 +135,7 @@ func (d *Database) ListAgentXGoals(limit int) ([]*AgentXGoal, error) {
 	return out, rows.Err()
 }
 
-// GetAgentXGoal \u8bfb\u4e00\u4e2a\u76ee\u6807\u3002
+// GetAgentXGoal 读一个目标。
 func (d *Database) GetAgentXGoal(id string) (*AgentXGoal, error) {
 	g := &AgentXGoal{}
 	err := d.db.QueryRow(`SELECT id, objective, status, COALESCE(stop_reason,''), created_at, updated_at
@@ -146,7 +147,7 @@ func (d *Database) GetAgentXGoal(id string) (*AgentXGoal, error) {
 	return g, nil
 }
 
-// AddAgentXIntents \u6279\u91cf\u5199\u5165\u610f\u56fe\uff08planner \u4ea7\u51fa\u540e\u4e00\u6b21\u6027\u5199\uff09\u3002
+// AddAgentXIntents 批量写入意图（planner 产出后一次性写）。
 func (d *Database) AddAgentXIntents(goalID string, items []*AgentXIntent) error {
 	tx, err := d.db.Begin()
 	if err != nil {
@@ -163,7 +164,7 @@ func (d *Database) AddAgentXIntents(goalID string, items []*AgentXIntent) error 
 	return tx.Commit()
 }
 
-// ListAgentXIntents \u6309 goal \u53d6\u610f\u56fe\uff08\u6309 seq \u6392\u5e8f\uff09\u3002
+// ListAgentXIntents 按 goal 取意图（按 seq 排序）。
 func (d *Database) ListAgentXIntents(goalID string) ([]*AgentXIntent, error) {
 	rows, err := d.db.Query(`SELECT id, goal_id, seq, title, tool, params_json, COALESCE(why,''),
 		status, COALESCE(result_summary,''), COALESCE(error,''), COALESCE(started_at,0), COALESCE(finished_at,0)
@@ -184,7 +185,7 @@ func (d *Database) ListAgentXIntents(goalID string) ([]*AgentXIntent, error) {
 	return out, rows.Err()
 }
 
-// NextPendingAgentXIntent \u53d6\u4e0b\u4e00\u6761 pending \u610f\u56fe\uff08worker \u7528\uff09\u3002
+// NextPendingAgentXIntent 取下一条 pending 意图（worker 用）。
 func (d *Database) NextPendingAgentXIntent(goalID string) (*AgentXIntent, error) {
 	it := &AgentXIntent{}
 	err := d.db.QueryRow(`SELECT id, goal_id, seq, title, tool, params_json, COALESCE(why,''),
@@ -198,28 +199,28 @@ func (d *Database) NextPendingAgentXIntent(goalID string) (*AgentXIntent, error)
 	return it, nil
 }
 
-// FinishAgentXIntent \u6807\u8bb0\u610f\u56fe\u7ed3\u675f\u3002
+// FinishAgentXIntent 标记意图结束。
 func (d *Database) FinishAgentXIntent(id int64, status, summary, errMsg string, started, finished int64) error {
 	_, err := d.db.Exec(`UPDATE agentx_intents SET status = ?, result_summary = ?, error = ?, started_at = ?, finished_at = ?
 		WHERE id = ?`, status, summary, errMsg, started, finished, id)
 	return err
 }
 
-// AddAgentXFact \u8bb0\u4e00\u6761\u4e8b\u5b9e\u3002
+// AddAgentXFact 记一条事实。
 func (d *Database) AddAgentXFact(f *AgentXFact) error {
 	_, err := d.db.Exec(`INSERT INTO agentx_facts (goal_id, intent_id, kind, content, created_at) VALUES (?, ?, ?, ?, ?)`,
 		f.GoalID, f.IntentID, f.Kind, f.Content, f.CreatedAt)
 	return err
 }
 
-// AddAgentXEvidence \u8bb0\u4e00\u6761\u8bc1\u636e\u3002
+// AddAgentXEvidence 记一条证据。
 func (d *Database) AddAgentXEvidence(e *AgentXEvidence) error {
 	_, err := d.db.Exec(`INSERT INTO agentx_evidence (goal_id, intent_id, source, sha256, content, created_at)
 		VALUES (?, ?, ?, ?, ?, ?)`, e.GoalID, e.IntentID, e.Source, e.SHA256, e.Content, e.CreatedAt)
 	return err
 }
 
-// ListAgentXFacts \u6309 goal \u53d6\u4e8b\u5b9e\u3002
+// ListAgentXFacts 按 goal 取事实。
 func (d *Database) ListAgentXFacts(goalID string) ([]*AgentXFact, error) {
 	rows, err := d.db.Query(`SELECT id, goal_id, COALESCE(intent_id,0), kind, content, created_at
 		FROM agentx_facts WHERE goal_id = ? ORDER BY id`, goalID)
@@ -238,7 +239,7 @@ func (d *Database) ListAgentXFacts(goalID string) ([]*AgentXFact, error) {
 	return out, rows.Err()
 }
 
-// ListAgentXEvidence \u6309 goal \u53d6\u8bc1\u636e\u3002
+// ListAgentXEvidence 按 goal 取证据。
 func (d *Database) ListAgentXEvidence(goalID string) ([]*AgentXEvidence, error) {
 	rows, err := d.db.Query(`SELECT id, goal_id, COALESCE(intent_id,0), source, COALESCE(sha256,''), content, created_at
 		FROM agentx_evidence WHERE goal_id = ? ORDER BY id`, goalID)
@@ -255,4 +256,22 @@ func (d *Database) ListAgentXEvidence(goalID string) ([]*AgentXEvidence, error) 
 		out = append(out, e)
 	}
 	return out, rows.Err()
+}
+
+// ApproveAgentXIntent 人工批准一条意图：重置为 pending 并打上 override 标记（
+// 即使工具不在只读白名单也允许 worker 执行）。
+func (d *Database) ApproveAgentXIntent(id int64) error {
+	_, err := d.db.Exec(`UPDATE agentx_intents SET status = 'pending', override = 1, error = '', result_summary = ''
+		WHERE id = ?`, id)
+	return err
+}
+
+// IntentOverride 读一条意图是否已被人工批准。
+func (d *Database) IntentOverride(id int64) (bool, error) {
+	var ov int
+	err := d.db.QueryRow(`SELECT COALESCE(override,0) FROM agentx_intents WHERE id = ?`, id).Scan(&ov)
+	if err != nil {
+		return false, err
+	}
+	return ov == 1, nil
 }

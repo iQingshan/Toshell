@@ -72,7 +72,7 @@ func TestValidatePluginName(t *testing.T) {
 		"a\nb.exe",       // 换行（控制字符）
 		"a\tb.exe",       // Tab（控制字符）
 		"caf\xe9.exe",    // 非法 UTF-8
-		"\u202Eevil.exe", // Unicode 格式控制符（RTL override）
+		"‮evil.exe", // Unicode 格式控制符（RTL override）
 		"../../../evil.exe",
 	}
 	for _, name := range invalid {

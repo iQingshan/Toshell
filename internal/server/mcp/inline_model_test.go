@@ -165,7 +165,7 @@ func TestInlineForModelPreviewKeepsUTF8Boundary(t *testing.T) {
 	if !v.Truncated {
 		t.Fatal("应判为超限")
 	}
-	if strings.Contains(v.Text, "\ufffd") {
+	if strings.Contains(v.Text, "�") {
 		t.Fatal("预览出现了 U+FFFD 替换字符，说明切在了字符中间")
 	}
 	var m map[string]interface{}

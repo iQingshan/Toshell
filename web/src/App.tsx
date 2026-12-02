@@ -13,6 +13,7 @@ import { Listeners } from './pages/Listeners'
 import { Templates } from './pages/Templates'
 import { About } from './pages/About'
 import { Copilot } from './pages/Copilot'
+import { AgentX } from './pages/AgentX'
 import { Timeline } from './pages/Timeline'
 import { Channels } from './pages/Channels'
 import { Login } from './pages/Login'
@@ -65,6 +66,7 @@ export default function App() {
                   <Route path="/timeline" element={<Timeline />} />
                   <Route path="/channels" element={<Channels />} />
                   <Route path="/copilot" element={<Copilot />} />
+                  <Route path="/agentx" element={<AgentX />} />
                   <Route path="/about" element={<About />} />
                   <Route path="/settings" element={<Settings />} />
                 </Routes>

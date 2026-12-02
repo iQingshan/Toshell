@@ -1,13 +1,13 @@
 package api
 
-// Agent \u5de5\u5177\u7684\u65b0\u589e\u5b9e\u73b0\uff08v1.5.2 / AGENT-PLAN L1 \u7b2c\u4e00\u6279\uff09\u3002
+// Agent 工具的新增实现（v1.5.2 / AGENT-PLAN L1 第一批）。
 //
-// \u76ee\u6807\u662f\u628a"\u670d\u52a1\u7aef\u80fd\u505a\u3001\u4f46 AI \u505a\u4e0d\u5230"\u7684\u80fd\u529b\u8865\u4e0a\uff0c\u4f18\u5148\u9009\u4e09\u4e2a\u6295\u5165\u4ea7\u51fa\u6700\u9ad8\u7684\uff1a
-//   - payload_build\uff1a\u4e00\u53e5\u8bdd\u51fa\u8f7d\u8377\uff08\u6700\u5927\u7684\u80fd\u529b\u7f3a\u53e3\uff09
-//   - tunnel_list\uff1a\u770b\u6e05\u5f53\u524d\u4ee3\u7406\u5c5e\u4e8e\u54ea\u4e2a\u4f1a\u8bdd\u3001\u72b6\u6001\u5982\u4f55
-//   - reachability_diag\uff1a\u201c\u4e3a\u4ec0\u4e48\u4e0d\u4e0a\u7ebf\u201d\u7684\u914d\u7f6e\u81ea\u68c0\uff08\u53ea\u8bfb\uff09
+// 目标是把"服务端能做、但 AI 做不到"的能力补上，优先选三个投入产出最高的：
+//   - payload_build：一句话出载荷（最大的能力缺口）
+//   - tunnel_list：看清当前代理属于哪个会话、状态如何
+//   - reachability_diag：“为什么不上线”的配置自检（只读）
 //
-// \u7b49\u7ea7\uff1apayload_build \u4e3a danger\uff08\u4f1a\u7f16\u8bd1/\u5199\u78c1\u76d8\uff09\uff1b\u4e24\u4e2a diag \u7c7b\u4e3a read\u3002
+// 等级：payload_build 为 danger（会编译/写磁盘）；两个 diag 类为 read。
 
 import (
 	"database/sql"
@@ -24,7 +24,7 @@ import (
 	"toshell/internal/server/logging"
 )
 
-// toolBuildPayload \u628a\u8f7d\u8377\u6784\u5efa\u5305\u6210\u4e00\u6b21\u5de5\u5177\u8c03\u7528\uff1a\u53c2\u6570\u5c3d\u91cf\u5c11\uff0c\u9ed8\u8ba4\u503c\u63a5\u8fd1"\u80fd\u4e0a\u7ebf"\u3002
+// toolBuildPayload 把载荷构建包成一次工具调用：参数尽量少，默认值接近"能上线"。
 func (s *Server) toolBuildPayload(params map[string]string) (interface{}, error) {
 	osName := strings.ToLower(strings.TrimSpace(params["os"]))
 	if osName == "" {
@@ -50,7 +50,7 @@ func (s *Server) toolBuildPayload(params map[string]string) (interface{}, error)
 	if name == "" {
 		name = fmt.Sprintf("agent-%d", time.Now().Unix()%100000)
 	}
-	// \u8f7d\u8377\u540d\u8d70\u4e0e HTTP \u5efa\u7f51\u5173\u76f8\u540c\u7684\u767d\u540d\u5355\uff0c\u907f\u514d\u628a\u8def\u5f84\u5e26\u8fdb\u78c1\u76d8\u8def\u5f84
+	// 载荷名走与 HTTP 建网关相同的白名单，避免把路径带进磁盘路径
 	if _, err := safePayloadName(name); err != nil {
 		return nil, err
 	}
@@ -114,7 +114,7 @@ func (s *Server) toolBuildPayload(params map[string]string) (interface{}, error)
 	}
 	if db := database.Get(); db != nil {
 		if cerr := db.CreateImplant(imp); cerr != nil && cerr != sql.ErrNoRows {
-			logging.Warn("builder", "\u5de5\u5177\u5efa\u8f7d\u8377\u843d\u5e93\u5931\u8d25\uff08\u4ea7\u7269\u5df2\u5728\u78c1\u76d8\uff09\uff1a%v", cerr)
+			logging.Warn("builder", "工具建载荷落库失败（产物已在磁盘）：%v", cerr)
 		}
 	}
 
@@ -137,7 +137,7 @@ func (s *Server) toolBuildPayload(params map[string]string) (interface{}, error)
 	return out, nil
 }
 
-// toolTunnelList \u5217\u51fa\u5f53\u524d\u6240\u6709\u4ee3\u7406\uff08\u542b\u5f52\u5c5e\u4f1a\u8bdd\u4e0e\u8fd0\u884c\u6001\uff09\u3002
+// toolTunnelList 列出当前所有代理（含归属会话与运行态）。
 func (s *Server) toolTunnelList(map[string]string) (interface{}, error) {
 	runtime := map[string]interface{}{}
 	s.socks5Mu.RLock()
@@ -194,10 +194,10 @@ func (s *Server) toolTunnelList(map[string]string) (interface{}, error) {
 	return map[string]interface{}{"tunnels": out, "count": len(out)}, nil
 }
 
-// toolReachabilityDiag \u53ea\u8bfb\u81ea\u68c0\uff1a\u628a"\u4e3a\u4ec0\u4e48\u4e0d\u4e0a\u7ebf"\u7684\u5e38\u89c1\u914d\u7f6e\u9519\u4f4d\u76f4\u63a5\u5217\u51fa\u6765\u3002
+// toolReachabilityDiag 只读自检：把"为什么不上线"的常见配置错位直接列出来。
 func (s *Server) toolReachabilityDiag(map[string]string) (interface{}, error) {
 	if s.cfg == nil {
-		return nil, fmt.Errorf("\u670d\u52a1\u7aef\u914d\u7f6e\u4e0d\u53ef\u7528")
+		return nil, fmt.Errorf("服务端配置不可用")
 	}
 	l := s.cfg.Listener
 	kind, tlsOn, certFP := s.ListenerRuntime()
@@ -211,14 +211,14 @@ func (s *Server) toolReachabilityDiag(map[string]string) (interface{}, error) {
 		}
 	}
 
-	add(l.Port == 0, "\u76d1\u542c\u5668\u7aef\u53e3\u4e3a 0\uff1a\u8f7d\u8377\u65e0\u6cd5\u56de\u8fde\uff0c\u5148\u5728\u8bbe\u7f6e/\u914d\u7f6e\u91cc\u586b `listener.port`")
-	add(strings.TrimSpace(l.PublicHost) == "", "\u672a\u914d `listener.public_host`\uff1a\u6784\u5efa\u51fa\u7684 server_url \u4f1a\u843d\u5230\u672c\u673a/\u56de\u73af\uff0c\u76ee\u6807\u673a\u56de\u4e0d\u6765")
+	add(l.Port == 0, "监听器端口为 0：载荷无法回连，先在设置/配置里填 `listener.port`")
+	add(strings.TrimSpace(l.PublicHost) == "", "未配 `listener.public_host`：构建出的 server_url 会落到本机/回环，目标机回不来")
 	add(strings.ToLower(l.Protocol) == "http" && l.TLSEnabled && strings.TrimSpace(l.CertFile) == "",
-		"`listener.protocol=http` \u4e14 `tls_enabled=true` \u4f46\u672a\u914d `cert_file`\uff1aTLS \u4e0d\u4f1a\u751f\u6548")
+		"`listener.protocol=http` 且 `tls_enabled=true` 但未配 `cert_file`：TLS 不会生效")
 	add(kind == "tcp" && strings.HasPrefix(strings.ToLower(l.Protocol), "http"),
-		fmt.Sprintf("\u914d\u7f6e\u534f\u8bae\u662f %s\uff0c\u4f46\u5b9e\u9645\u8dd1\u7684\u662f %s\uff1a\u8bf7\u91cd\u542f\u4f7f\u914d\u7f6e\u751f\u6548", l.Protocol, kind))
+		fmt.Sprintf("配置协议是 %s，但实际跑的是 %s：请重启使配置生效", l.Protocol, kind))
 	if tlsOn && certFP == "" {
-		findings = append(findings, "\u5df2\u5f00 TLS \u4f46\u672a\u8bfb\u5230\u8bc1\u4e66\u6587\u4ef6\uff1a\u68c0\u67e5 `cert_file` \u8def\u5f84\u4e0e\u6743\u9650")
+		findings = append(findings, "已开 TLS 但未读到证书文件：检查 `cert_file` 路径与权限")
 	}
 
 	return map[string]interface{}{

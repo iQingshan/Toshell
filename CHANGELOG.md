@@ -31,6 +31,11 @@
 - 计划器：有 LLM 时用 LLM 把目标拆成 ≤8 条意图（JSON），否则用确定性拆解（会话枚举 → 任务回查 → 可达性自检）。
 - 执行器：串行执行意图，**只自动执行 LevelRead 工具**；confirm/danger 工具标 skipped 并写明“需人审批”（不会自己跑飞）。
 - 每步产生一条带 sha256 的证据 + 一条事实；报告可直接导出（实测：3 条意图 → 3 条证据 → 1370 字符报告）。
+- **审批回路（M2）**：`POST /api/v1/agentx/goals/{id}/intents/{intentID}/approve`（`{"allow":true|false}`）。
+  被标 skipped 的意图经人工批准后重置为 pending 并打 `override` 标记，worker 继续执行；拒绝则永久跳过。
+  计划器还会在目标提到“载荷/payload”时追加一条 `payload_build` 意图（默认 skipped，批准后才真编译）。
+- **控制台页面**：新增「C2-Agent」页（左侧目标列表 / 右侧意图表 + 事实 + 证据 sha256 + 报告），
+  支持下达目标、每 3 秒自动刷新、对 skipped 意图一键批准/拒绝、导出 markdown 报告。
 
 **后续同版补齐（均属 v1.5.0，未单独升版）**
 （issue #21 剩余两条 + 会话与历史持久化）

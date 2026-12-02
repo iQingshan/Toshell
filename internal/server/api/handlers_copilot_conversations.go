@@ -1,10 +1,10 @@
 package api
 
-// \u526f\u9a7e\u9a76\u4f1a\u8bdd\u6301\u4e45\u5316\uff08v1.5.1 / issue #21-4\uff09\u3002
+// 副驾驶会话持久化（v1.5.1 / issue #21-4）。
 //
-// \u524d\u7aef\u6bcf\u8f6e\u5bf9\u8bdd\u540e\u628a"\u6574\u4e2a\u6d88\u606f\u6570\u7ec4"\u6574\u4f53\u4e0a\u62a5\uff08POST/PUT \u540c\u4e00\u4e2a upsert\uff09\uff0c
-// \u670d\u52a1\u7aef\u53ea\u8d1f\u8d23\u5b58\u3001\u5217\u3001\u5220\u3002\u6d88\u606f\u4f53\u7ed3\u6784\u7531\u524d\u7aef\u5b9a\u4e49\uff0c
-// \u8fd9\u91cc\u4e0d\u89e3\u6790\uff08\u907f\u514d\u6bcf\u6b21\u52a0\u5b57\u6bb5\u90fd\u8981\u540c\u6b65\u4fee\u670d\u52a1\u7aef\uff09\u3002
+// 前端每轮对话后把"整个消息数组"整体上报（POST/PUT 同一个 upsert），
+// 服务端只负责存、列、删。消息体结构由前端定义，
+// 这里不解析（避免每次加字段都要同步修服务端）。
 
 import (
 	cryptorand "crypto/rand"
@@ -19,7 +19,7 @@ import (
 	"toshell/internal/server/database"
 )
 
-// copilotConversationMaxBytes \u5355\u4e2a\u4f1a\u8bdd\u6d88\u606f\u4f53\u4e0a\u9650\uff08\u9632\u6b62\u628a\u6574\u4e2a\u5e93\u649e\u6ee1\uff09\u3002
+// copilotConversationMaxBytes 单个会话消息体上限（防止把整个库撞满）。
 const copilotConversationMaxBytes = 2 << 20 // 2 MiB
 
 // listCopilotConversationsHandler GET /api/v1/copilot/conversations
@@ -43,7 +43,7 @@ func (s *Server) upsertCopilotConversationHandler(w http.ResponseWriter, r *http
 	w.Header().Set("Content-Type", "application/json")
 	db := database.Get()
 	if db == nil {
-		writeJSONError(w, http.StatusServiceUnavailable, "\u5f53\u524d\u90e8\u7f72\u6ca1\u6709\u6570\u636e\u5e93\uff0c\u526f\u9a7e\u9a76\u4f1a\u8bdd\u65e0\u6cd5\u670d\u52a1\u7aef\u6301\u4e45\u5316\uff08\u524d\u7aef\u4f1a\u7528\u672c\u5730\u7f13\u5b58\u515c\u5e95\uff09")
+		writeJSONError(w, http.StatusServiceUnavailable, "当前部署没有数据库，副驾驶会话无法服务端持久化（前端会用本地缓存兜底）")
 		return
 	}
 
@@ -58,7 +58,7 @@ func (s *Server) upsertCopilotConversationHandler(w http.ResponseWriter, r *http
 		return
 	}
 	if len(body) > copilotConversationMaxBytes {
-		writeJSONError(w, http.StatusRequestEntityTooLarge, "\u4f1a\u8bdd\u5185\u5bb9\u8d85\u8fc7 2 MiB\uff0c\u8bf7\u65b0\u5efa\u4f1a\u8bdd")
+		writeJSONError(w, http.StatusRequestEntityTooLarge, "会话内容超过 2 MiB，请新建会话")
 		return
 	}
 	if err := json.Unmarshal(body, &req); err != nil {
@@ -66,7 +66,7 @@ func (s *Server) upsertCopilotConversationHandler(w http.ResponseWriter, r *http
 		return
 	}
 	if len(req.Messages) == 0 || !json.Valid(req.Messages) {
-		writeJSONError(w, http.StatusBadRequest, "messages \u5fc5\u987b\u662f\u5408\u6cd5 JSON \u6570\u7ec4")
+		writeJSONError(w, http.StatusBadRequest, "messages 必须是合法 JSON 数组")
 		return
 	}
 
@@ -82,7 +82,7 @@ func (s *Server) upsertCopilotConversationHandler(w http.ResponseWriter, r *http
 	}
 	title := strings.TrimSpace(req.Title)
 	if title == "" {
-		title = "\u672a\u547d\u540d\u4f1a\u8bdd"
+		title = "未命名会话"
 	}
 	if len(title) > 120 {
 		title = title[:120]
@@ -106,12 +106,12 @@ func (s *Server) getCopilotConversationHandler(w http.ResponseWriter, r *http.Re
 	w.Header().Set("Content-Type", "application/json")
 	db := database.Get()
 	if db == nil {
-		writeJSONError(w, http.StatusServiceUnavailable, "\u5f53\u524d\u90e8\u7f72\u6ca1\u6709\u6570\u636e\u5e93")
+		writeJSONError(w, http.StatusServiceUnavailable, "当前部署没有数据库")
 		return
 	}
 	c, err := db.GetCopilotConversation(mux.Vars(r)["id"])
 	if err != nil {
-		writeJSONError(w, http.StatusNotFound, "\u4f1a\u8bdd\u4e0d\u5b58\u5728")
+		writeJSONError(w, http.StatusNotFound, "会话不存在")
 		return
 	}
 	msgs := json.RawMessage(c.MessagesJSON)
@@ -129,7 +129,7 @@ func (s *Server) deleteCopilotConversationHandler(w http.ResponseWriter, r *http
 	w.Header().Set("Content-Type", "application/json")
 	db := database.Get()
 	if db == nil {
-		writeJSONError(w, http.StatusServiceUnavailable, "\u5f53\u524d\u90e8\u7f72\u6ca1\u6709\u6570\u636e\u5e93")
+		writeJSONError(w, http.StatusServiceUnavailable, "当前部署没有数据库")
 		return
 	}
 	if err := db.DeleteCopilotConversation(mux.Vars(r)["id"]); err != nil {

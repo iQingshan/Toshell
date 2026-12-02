@@ -184,6 +184,10 @@ func (d *Database) initTables() error {
 	if err := d.migrateAddColumn("sessions", "comment", "TEXT"); err != nil {
 		return err
 	}
+	// v1.5.0：AgentX 意图的“人工批准后强制执行”标记（老库升级时补列）
+	if err := d.migrateAddColumn("agentx_intents", "override", "INTEGER DEFAULT 0"); err != nil {
+		return err
+	}
 	// listeners.public_addr was added later; add it if missing
 	if err := d.migrateAddColumn("listeners", "public_addr", "TEXT"); err != nil {
 		return err

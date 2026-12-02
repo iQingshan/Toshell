@@ -607,6 +607,7 @@ func (s *Server) setupRoutes() {
 	api.HandleFunc("/agentx/goals/{id}", s.getAgentXGoalHandler).Methods("GET")
 	api.HandleFunc("/agentx/goals/{id}/cancel", s.cancelAgentXGoalHandler).Methods("POST")
 	api.HandleFunc("/agentx/goals/{id}/report", s.agentXReportHandler).Methods("GET")
+	api.HandleFunc("/agentx/goals/{id}/intents/{intentID}/approve", s.approveAgentXIntentHandler).Methods("POST")
 	api.HandleFunc("/copilot/conversations", s.upsertCopilotConversationHandler).Methods("POST")
 	api.HandleFunc("/copilot/conversations/{id}", s.getCopilotConversationHandler).Methods("GET")
 	api.HandleFunc("/copilot/conversations/{id}", s.deleteCopilotConversationHandler).Methods("DELETE")

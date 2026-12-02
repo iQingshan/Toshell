@@ -202,7 +202,7 @@ export const TerminalComponent = forwardRef<TerminalHandle, TerminalProps>(funct
         const saved = localStorage.getItem(persistKey)
         if (saved) {
           historyRef.current = saved
-          terminal.write('\r\n\u001b[90m[\u5df2\u6062\u590d\u4e0a\u6b21\u8f93\u51fa\u5386\u53f2\uff0c\u70b9\u201c\u6e05\u7a7a\u201d\u53ef\u5220\u9664]\u001b[0m\r\n')
+          terminal.write('\r\n[90m[已恢复上次输出历史，点“清空”可删除][0m\r\n')
           terminal.write(saved)
         }
       } catch { /* ignore */ }

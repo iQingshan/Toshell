@@ -1,14 +1,14 @@
 package api
 
-// C2-Agent\uff08v1.5.0 \u5927\u66f4\u65b0 / SOLUTION B \u8f68 M1\uff09\uff1a\u76ee\u6807 \u2192 \u610f\u56fe \u2192 \u6267\u884c \u2192 \u4e8b\u5b9e/\u8bc1\u636e \u2192 \u62a5\u544a\u3002
+// C2-Agent（v1.5.0 大更新 / SOLUTION B 轨 M1）：目标 → 意图 → 执行 → 事实/证据 → 报告。
 //
-// \u4e0e\u73b0\u6709 Copilot\uff08ReAct \u5faa\u73af\uff09\u7684\u5206\u5de5\uff1a
-//   - Copilot\uff1a\u4eba\u5728\u73af\u4e2d\u7684\u5bf9\u8bdd\u5f0f\u534f\u4f5c\uff0c\u6bcf\u6b65\u9700\u8981\u4eba\u770b\u7740\uff1b
-//   - AgentX\uff1a\u4e00\u6b21\u4e0b\u8fbe\u4e00\u4e2a**\u76ee\u6807**\uff0c\u81ea\u5df1\u62c6\u6210\u610f\u56fe\u5e76\u987a\u5e8f\u6267\u884c\uff0c\u8fc7\u7a0b\u4e0e\u4ea7\u7269\u5168\u90e8\u843d\u5e93\u3002
+// 与现有 Copilot（ReAct 循环）的分工：
+//   - Copilot：人在环中的对话式协作，每步需要人看着；
+//   - AgentX：一次下达一个**目标**，自己拆成意图并顺序执行，过程与产物全部落库。
 //
-// M1 \u7684\u5b89\u5168\u8fb9\u754c\uff1a**\u53ea\u81ea\u52a8\u6267\u884c\u53ea\u8bfb\u5de5\u5177**\uff08LevelRead\uff09\u3002\u4f1a\u5f71\u54cd\u76ee\u6807\u7684\u5de5\u5177
-// \uff08confirm/danger\uff0c\u5982\u4e0b\u53d1\u547d\u4ee4\u3001\u6784\u5efa\u8f7d\u8377\uff09\u4e0d\u4f1a\u88ab AgentX \u81ea\u52a8\u6267\u884c\uff1a\u5b83\u4f1a\u88ab\u6807\u6210 skipped \u5e76\u5199\u660e\u539f\u56e0\uff0c
-// \u9700\u8981\u4eba\u5230 Copilot/\u754c\u9762\u91cc\u5e26\u5ba1\u6279\u5730\u6267\u884c\u3002\u8fd9\u662f\u201c\u5168\u80fd\u201d\u4e0e\u201c\u4e0d\u4f1a\u81ea\u5df1\u8dd1\u98de\u201d\u7684\u5e73\u8861\u70b9\u3002
+// M1 的安全边界：**只自动执行只读工具**（LevelRead）。会影响目标的工具
+// （confirm/danger，如下发命令、构建载荷）不会被 AgentX 自动执行：它会被标成 skipped 并写明原因，
+// 需要人到 Copilot/界面里带审批地执行。这是“全能”与“不会自己跑飞”的平衡点。
 
 import (
 	"context"
@@ -28,8 +28,8 @@ import (
 	"toshell/internal/server/mcp"
 )
 
-// agentxAllowedTools M1 \u5141\u8bb8\u81ea\u52a8\u6267\u884c\u7684\u5de5\u5177\uff08\u5747\u4e3a\u53ea\u8bfb\uff09\u3002
-// \u65b0\u589e\u5de5\u5177\u65f6\u5fc5\u987b\u540c\u65f6\u5728\u8fd9\u91cc\u4e0e\u6ce8\u518c\u8868\u91cc\u767b\u8bb0\uff0c\u5426\u5219 AgentX \u4e0d\u4f1a\u6267\u884c\u5b83\u3002
+// agentxAllowedTools M1 允许自动执行的工具（均为只读）。
+// 新增工具时必须同时在这里与注册表里登记，否则 AgentX 不会执行它。
 var agentxAllowedTools = map[string]bool{
 	"session_list":        true,
 	"session_context":     true,
@@ -49,10 +49,10 @@ var agentxAllowedTools = map[string]bool{
 	"intel_query":         true,
 }
 
-// agentxRunning \u9632\u6b62\u540c\u4e00 goal \u88ab\u5e76\u53d1\u8dd1\u4e24\u4e2a worker\u3002
+// agentxRunning 防止同一 goal 被并发跑两个 worker。
 var agentxRunning sync.Map
 
-// ---- \u8bf7\u6c42/\u54cd\u5e94 ----
+// ---- 请求/响应 ----
 
 type agentxStartReq struct {
 	Objective string `json:"objective"`
@@ -64,7 +64,7 @@ func (s *Server) startAgentXGoalHandler(w http.ResponseWriter, r *http.Request) 
 	w.Header().Set("Content-Type", "application/json")
 	db := database.Get()
 	if db == nil {
-		writeJSONError(w, http.StatusServiceUnavailable, "\u5f53\u524d\u90e8\u7f72\u6ca1\u6709\u6570\u636e\u5e93\uff0cC2-Agent \u9700\u8981\u843d\u5e93\u624d\u80fd\u8ddf\u8e2a\u76ee\u6807/\u610f\u56fe")
+		writeJSONError(w, http.StatusServiceUnavailable, "当前部署没有数据库，C2-Agent 需要落库才能跟踪目标/意图")
 		return
 	}
 	var req agentxStartReq
@@ -74,7 +74,7 @@ func (s *Server) startAgentXGoalHandler(w http.ResponseWriter, r *http.Request) 
 	}
 	objective := strings.TrimSpace(req.Objective)
 	if objective == "" {
-		writeJSONError(w, http.StatusBadRequest, "objective \u5fc5\u586b")
+		writeJSONError(w, http.StatusBadRequest, "objective 必填")
 		return
 	}
 	if len(objective) > 2000 {
@@ -108,19 +108,37 @@ func (s *Server) startAgentXGoalHandler(w http.ResponseWriter, r *http.Request) 
 	})
 }
 
-// planAgentXIntents \u4f18\u5148\u7528 LLM \u62c6\u89e3\uff1bLLM \u4e0d\u53ef\u7528/\u8f93\u51fa\u4e0d\u5408\u6cd5\u65f6\u7528\u786e\u5b9a\u6027\u62c6\u89e3\u3002
+// planAgentXIntents 优先用 LLM 拆解；LLM 不可用/输出不合法时用确定性拆解。
 func (s *Server) planAgentXIntents(objective string, maxSteps int) []*database.AgentXIntent {
 	if s.copilot != nil && s.copilot.Enabled() {
 		if list := s.planAgentXWithLLM(objective, maxSteps); len(list) > 0 {
 			return list
 		}
 	}
-	// \u786e\u5b9a\u6027\u5151\u5e95\uff1a\u5148\u770b\u6709\u54ea\u4e9b\u4f1a\u8bdd\uff0c\u518d\u56de\u67e5\u5386\u53f2\uff0c\u6700\u540e\u81ea\u68c0\u4e0a\u7ebf\u53ef\u8fbe\u6027\u3002
-	return []*database.AgentXIntent{
-		{Title: "\u679a\u4e3e\u5f53\u524d\u5728\u7ebf\u4f1a\u8bdd", Tool: "session_list", ParamsJSON: "{}", Why: "\u5148\u786e\u8ba4\u76ee\u6807\u5728\u4e0d\u5728\u7ebf"},
-		{Title: "\u56de\u67e5\u8fd1\u671f\u4efb\u52a1", Tool: "task_history", ParamsJSON: `{"limit":"10"}`, Why: "\u53d6\u8fd1\u671f\u56de\u6267\u4f5c\u8bc1\u636e"},
-		{Title: "\u4e0a\u7ebf\u53ef\u8fbe\u6027\u81ea\u68c0", Tool: "reachability_diag", ParamsJSON: "{}", Why: "\u6392\u9664\u914d\u7f6e\u95ee\u9898"},
+	// 确定性兑底：先看有哪些会话，再回查历史，最后自检上线可达性。
+	list := []*database.AgentXIntent{
+		{Title: "枚举当前在线会话", Tool: "session_list", ParamsJSON: "{}", Why: "先确认目标在不在线"},
+		{Title: "回查近期任务", Tool: "task_history", ParamsJSON: `{"limit":"10"}`, Why: "取近期回执作证据"},
+		{Title: "上线可达性自检", Tool: "reachability_diag", ParamsJSON: "{}", Why: "排除配置问题"},
 	}
+	// 目标里提到“载荷/payload”时追加一条**需要人工审批**的构建意图：
+	// 默认会被标 skipped，操作员在 AgentX 页面点“批准”才会真编译（M2 审批回路）。
+	lower := strings.ToLower(objective)
+	if strings.Contains(objective, "载荷") || strings.Contains(lower, "payload") {
+		osName, arch := "windows", "amd64"
+		if strings.Contains(lower, "linux") {
+			osName = "linux"
+		}
+		if strings.Contains(lower, "386") {
+			arch = "386"
+		}
+		params, _ := json.Marshal(map[string]string{"os": osName, "arch": arch, "profile": "light", "format": "exe"})
+		list = append(list, &database.AgentXIntent{
+			Title: "构建 " + osName + "/" + arch + " 载荷（需批准）", Tool: "payload_build",
+			ParamsJSON: string(params), Why: "目标里要求出载荷",
+		})
+	}
+	return list
 }
 
 type agentxPlanItem struct {
@@ -135,9 +153,9 @@ func (s *Server) planAgentXWithLLM(objective string, maxSteps int) []*database.A
 	for name := range agentxAllowedTools {
 		tools = append(tools, name)
 	}
-	sys := "\u4f60\u662f C2 \u526f\u9a7e\u9a76\u7684\u8ba1\u5212\u5668\u3002\u628a\u7528\u6237\u76ee\u6807\u62c6\u6210\u4e0d\u8d85\u8fc7 " + fmt.Sprint(maxSteps) +
-		" \u6b65\u7684**\u53ea\u8bfb**\u610f\u56fe\u3002\u53ea\u80fd\u7528\u8fd9\u4e9b\u5de5\u5177\uff1a" + strings.Join(tools, ", ") +
-		"\u3002\u53ea\u8f93\u51fa JSON \u6570\u7ec4\uff0c\u5143\u7d20\uff1a{\"title\":\"\u4e2d\u6587\u77ed\u53e5\",\"tool\":\"\u5de5\u5177\u540d\",\"params\":{...},\"why\":\"\u4e3a\u4f55\u9700\u8981\"}\u3002\u4e0d\u8981\u8f93\u51fa\u4efb\u4f55\u5176\u5b83\u6587\u5b57\u3002"
+	sys := "你是 C2 副驾驶的计划器。把用户目标拆成不超过 " + fmt.Sprint(maxSteps) +
+		" 步的**只读**意图。只能用这些工具：" + strings.Join(tools, ", ") +
+		"。只输出 JSON 数组，元素：{\"title\":\"中文短句\",\"tool\":\"工具名\",\"params\":{...},\"why\":\"为何需要\"}。不要输出任何其它文字。"
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	reply, _, err := s.copilot.Chat(ctx, []ai.Message{
@@ -145,7 +163,7 @@ func (s *Server) planAgentXWithLLM(objective string, maxSteps int) []*database.A
 		{Role: "user", Content: objective},
 	})
 	if err != nil {
-		logging.Warn("agentx", "\u8ba1\u5212\u5668 LLM \u5931\u8d25\uff0c\u56de\u9000\u786e\u5b9a\u6027\u62c6\u89e3\uff1a%v", err)
+		logging.Warn("agentx", "计划器 LLM 失败，回退确定性拆解：%v", err)
 		return nil
 	}
 	start := strings.Index(reply, "[")
@@ -176,7 +194,7 @@ func (s *Server) planAgentXWithLLM(objective string, maxSteps int) []*database.A
 	return out
 }
 
-// runAgentXGoal \u4e32\u884c\u6267\u884c\u610f\u56fe\u76f4\u5230\u6ca1\u6709 pending\u3002
+// runAgentXGoal 串行执行意图直到没有 pending。
 func (s *Server) runAgentXGoal(goalID string) {
 	if _, loaded := agentxRunning.LoadOrStore(goalID, true); loaded {
 		return
@@ -191,15 +209,15 @@ func (s *Server) runAgentXGoal(goalID string) {
 	for {
 		it, err := db.NextPendingAgentXIntent(goalID)
 		if err != nil {
-			// \u6ca1\u6709 pending\uff1a\u7ed3\u675f
+			// 没有 pending：结束
 			reason := ""
 			if failures > 0 {
-				reason = fmt.Sprintf("%d \u4e2a\u610f\u56fe\u5931\u8d25", failures)
+				reason = fmt.Sprintf("%d 个意图失败", failures)
 			}
 			db.UpdateAgentXGoalStatus(goalID, "done", reason, time.Now().Unix())
 			return
 		}
-		// \u5df2\u53d6\u6d88\uff1f
+		// 已取消？
 		if g, gerr := db.GetAgentXGoal(goalID); gerr == nil && g.Status == "cancelled" {
 			return
 		}
@@ -210,11 +228,15 @@ func (s *Server) runAgentXGoal(goalID string) {
 			_ = json.Unmarshal([]byte(it.ParamsJSON), &params)
 		}
 
-		// LevelRead \u4e4b\u5916\u7684\u5de5\u5177\uff1a\u4e0d\u81ea\u52a8\u6267\u884c\uff0c\u6807 skipped \u5e76\u8bf4\u660e
-		if lv := mcp.Default().LevelOf(it.Tool); lv != mcp.LevelRead || !agentxAllowedTools[it.Tool] {
-			msg := "\u8be5\u610f\u56fe\u9700\u8981\u4eba\u5ba1\u6279\uff08\u5de5\u5177 " + it.Tool + " \u4e0d\u5c5e\u53ea\u8bfb\u767d\u540d\u5355\uff09\uff0cAgentX \u4e0d\u81ea\u52a8\u6267\u884c"
-			_ = db.FinishAgentXIntent(it.ID, "skipped", msg, "", started, time.Now().Unix())
-			continue
+		// LevelRead 之外的工具：不自动执行，标 skipped 并说明；
+		// 但如果操作员已通过 /approve 人工批准（override=1），就按批准执行（M2 审批回路）。
+		override, _ := db.IntentOverride(it.ID)
+		if !override {
+			if lv := mcp.Default().LevelOf(it.Tool); lv != mcp.LevelRead || !agentxAllowedTools[it.Tool] {
+				msg := "该意图需要人审批（工具 " + it.Tool + " 不属只读白名单），AgentX 不自动执行"
+				_ = db.FinishAgentXIntent(it.ID, "skipped", msg, "", started, time.Now().Unix())
+				continue
+			}
 		}
 
 		res, callErr := s.invokeTool(it.Tool, params)
@@ -226,7 +248,7 @@ func (s *Server) runAgentXGoal(goalID string) {
 		blob, _ := json.Marshal(res)
 		summary := string(blob)
 		if len(summary) > 2000 {
-			summary = summary[:2000] + `…(\u5df2\u622a\u65ad)`
+			summary = summary[:2000] + `…(已截断)`
 		}
 		sum := sha256.Sum256(blob)
 		_ = db.FinishAgentXIntent(it.ID, "done", summary, "", started, time.Now().Unix())
@@ -236,7 +258,7 @@ func (s *Server) runAgentXGoal(goalID string) {
 		})
 		_ = db.AddAgentXFact(&database.AgentXFact{
 			GoalID: goalID, IntentID: it.ID, Kind: "observation",
-			Content: it.Title + "\uff1a" + summarizeOutput(summary, 200), CreatedAt: time.Now().Unix(),
+			Content: it.Title + "：" + summarizeOutput(summary, 200), CreatedAt: time.Now().Unix(),
 		})
 	}
 }
@@ -262,13 +284,13 @@ func (s *Server) getAgentXGoalHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	db := database.Get()
 	if db == nil {
-		writeJSONError(w, http.StatusServiceUnavailable, "\u65e0\u6570\u636e\u5e93")
+		writeJSONError(w, http.StatusServiceUnavailable, "无数据库")
 		return
 	}
 	id := mux.Vars(r)["id"]
 	goal, err := db.GetAgentXGoal(id)
 	if err != nil {
-		writeJSONError(w, http.StatusNotFound, "\u76ee\u6807\u4e0d\u5b58\u5728")
+		writeJSONError(w, http.StatusNotFound, "目标不存在")
 		return
 	}
 	intents, _ := db.ListAgentXIntents(id)
@@ -284,29 +306,29 @@ func (s *Server) cancelAgentXGoalHandler(w http.ResponseWriter, r *http.Request)
 	w.Header().Set("Content-Type", "application/json")
 	db := database.Get()
 	if db == nil {
-		writeJSONError(w, http.StatusServiceUnavailable, "\u65e0\u6570\u636e\u5e93")
+		writeJSONError(w, http.StatusServiceUnavailable, "无数据库")
 		return
 	}
 	id := mux.Vars(r)["id"]
-	if err := db.UpdateAgentXGoalStatus(id, "cancelled", "\u64cd\u4f5c\u5458\u624b\u52a8\u53d6\u6d88", time.Now().Unix()); err != nil {
+	if err := db.UpdateAgentXGoalStatus(id, "cancelled", "操作员手动取消", time.Now().Unix()); err != nil {
 		writeJSONError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	json.NewEncoder(w).Encode(map[string]interface{}{"goal_id": id, "status": "cancelled"})
 }
 
-// agentXReportHandler GET /api/v1/agentx/goals/{id}/report\uff1a\u628a\u76ee\u6807+\u610f\u56fe+\u4e8b\u5b9e+\u8bc1\u636e\u6c47\u6210 markdown\u3002
+// agentXReportHandler GET /api/v1/agentx/goals/{id}/report：把目标+意图+事实+证据汇成 markdown。
 func (s *Server) agentXReportHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	db := database.Get()
 	if db == nil {
-		writeJSONError(w, http.StatusServiceUnavailable, "\u65e0\u6570\u636e\u5e93")
+		writeJSONError(w, http.StatusServiceUnavailable, "无数据库")
 		return
 	}
 	id := mux.Vars(r)["id"]
 	goal, err := db.GetAgentXGoal(id)
 	if err != nil {
-		writeJSONError(w, http.StatusNotFound, "\u76ee\u6807\u4e0d\u5b58\u5728")
+		writeJSONError(w, http.StatusNotFound, "目标不存在")
 		return
 	}
 	intents, _ := db.ListAgentXIntents(id)
@@ -314,12 +336,12 @@ func (s *Server) agentXReportHandler(w http.ResponseWriter, r *http.Request) {
 	evidence, _ := db.ListAgentXEvidence(id)
 
 	var b strings.Builder
-	fmt.Fprintf(&b, "# C2-Agent \u884c\u52a8\u62a5\u544a\uff1a%s\n\n", goal.Objective)
-	fmt.Fprintf(&b, "- \u76ee\u6807 ID\uff1a`%s`\n- \u72b6\u6001\uff1a%s\n- \u521b\u5efa\uff1a%s\n", goal.ID, goal.Status, time.Unix(goal.CreatedAt, 0).Format(time.RFC3339))
+	fmt.Fprintf(&b, "# C2-Agent 行动报告：%s\n\n", goal.Objective)
+	fmt.Fprintf(&b, "- 目标 ID：`%s`\n- 状态：%s\n- 创建：%s\n", goal.ID, goal.Status, time.Unix(goal.CreatedAt, 0).Format(time.RFC3339))
 	if goal.StopReason != "" {
-		fmt.Fprintf(&b, "- \u7ed3\u675f\u539f\u56e0\uff1a%s\n", goal.StopReason)
+		fmt.Fprintf(&b, "- 结束原因：%s\n", goal.StopReason)
 	}
-	b.WriteString("\n## \u610f\u56fe\u4e0e\u6267\u884c\n\n| # | \u610f\u56fe | \u5de5\u5177 | \u72b6\u6001 | \u8bf4\u660e |\n|---|---|---|---|---|\n")
+	b.WriteString("\n## 意图与执行\n\n| # | 意图 | 工具 | 状态 | 说明 |\n|---|---|---|---|---|\n")
 	for _, it := range intents {
 		note := it.ResultSummary
 		if it.Error != "" {
@@ -331,15 +353,72 @@ func (s *Server) agentXReportHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		fmt.Fprintf(&b, "| %d | %s | `%s` | %s | %s |\n", it.Seq, it.Title, it.Tool, it.Status, note)
 	}
-	b.WriteString("\n## \u4e8b\u5b9e\n\n")
+	b.WriteString("\n## 事实\n\n")
 	for _, f := range facts {
 		fmt.Fprintf(&b, "- %s\n", f.Content)
 	}
-	b.WriteString("\n## \u8bc1\u636e\uff08sha256\uff09\n\n| \u6765\u6e90 | sha256 | \u91c7\u96c6\u65f6\u95f4 |\n|---|---|---|\n")
+	b.WriteString("\n## 证据（sha256）\n\n| 来源 | sha256 | 采集时间 |\n|---|---|---|\n")
 	for _, e := range evidence {
 		fmt.Fprintf(&b, "| `%s` | `%s` | %s |\n", e.Source, e.SHA256[:16], time.Unix(e.CreatedAt, 0).Format(time.RFC3339))
 	}
-	b.WriteString("\n> \u672c\u62a5\u544a\u7531 AgentX \u81ea\u52a8\u751f\u6210\uff1b\u8bc1\u636e\u884c\u7684 sha256 \u5bf9\u5e94\u6bcf\u6b21\u5de5\u5177\u8c03\u7528\u7684\u5b8c\u6574\u8f93\u51fa\uff0c\u53ef\u7528 `GET /api/v1/agentx/goals/{id}` \u56de\u67e5\u539f\u6587\u3002\n")
+	b.WriteString("\n> 本报告由 AgentX 自动生成；证据行的 sha256 对应每次工具调用的完整输出，可用 `GET /api/v1/agentx/goals/{id}` 回查原文。\n")
 
 	json.NewEncoder(w).Encode(map[string]interface{}{"goal_id": id, "markdown": b.String()})
+}
+
+// approveAgentXIntentHandler POST /api/v1/agentx/goals/{id}/intents/{intentID}/approve
+// body: {"allow": true|false}。allow=true -> 重置为 pending 并打 override，worker 继续跑；
+// allow=false -> 标 skipped（人工拒绝）。这是 M2 的“人工审批回路”。
+func (s *Server) approveAgentXIntentHandler(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	db := database.Get()
+	if db == nil {
+		writeJSONError(w, http.StatusServiceUnavailable, "无数据库")
+		return
+	}
+	vars := mux.Vars(r)
+	goalID := vars["id"]
+	intentID := vars["intentID"]
+	var req struct {
+		Allow bool `json:"allow"`
+	}
+	_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10)).Decode(&req)
+
+	var id int64
+	if _, err := fmt.Sscanf(intentID, "%d", &id); err != nil || id <= 0 {
+		writeJSONError(w, http.StatusBadRequest, "意图 ID 不合法")
+		return
+	}
+	intents, err := db.ListAgentXIntents(goalID)
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	found := false
+	for _, it := range intents {
+		if it.ID == id {
+			found = true
+			break
+		}
+	}
+	if !found {
+		writeJSONError(w, http.StatusNotFound, "该目标下没有这条意图")
+		return
+	}
+
+	if req.Allow {
+		if err := db.ApproveAgentXIntent(id); err != nil {
+			writeJSONError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		_ = db.UpdateAgentXGoalStatus(goalID, "running", "", time.Now().Unix())
+		go s.runAgentXGoal(goalID)
+		json.NewEncoder(w).Encode(map[string]interface{}{"intent_id": id, "status": "approved"})
+		return
+	}
+	if err := db.FinishAgentXIntent(id, "skipped", "", "操作员人工拒绝", time.Now().Unix(), time.Now().Unix()); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	json.NewEncoder(w).Encode(map[string]interface{}{"intent_id": id, "status": "rejected"})
 }

@@ -117,6 +117,8 @@
 | P3 | `curl $BASE/api/v1/agentx/goals/{id}/report` | 返回 markdown：目标 / 意图表 / 事实列表 / 证据（带 sha256） | ☐ |
 | P4 | 目标里写“给我出个载荷”（会需要 payload_build） | 该意图状态为 **skipped**，说明“需要人审批”，**不会**自动编译 | ☐ |
 | P5 | `curl -X POST $BASE/api/v1/agentx/goals/{id}/cancel` | 状态变 `cancelled`；已执行的证据不丢 | ☐ |
+| P7 | 目标写“给我出个 linux 载荷”，等只读意图跑完后，对 `payload_build` 那条 skipped 意图调 `approve`（`{"allow":true}`） | 返回 `approved`；随后该意图变为 running→done（构建需数十秒），证据里出现 `payload_build` 的 sha256；若调 `allow:false` 则永久 skipped | ☐ |
+| P8 | 打开控制台左侧「C2-Agent」页 | 能下达目标、看到目标列表与意图表；skipped 行有 ✔/✘ 按钮（批准后自动继续）；能点「生成报告」看到 markdown | ☐ |
 | P6 | 断开 LLM（清空 ai.base_url）后再下 P1 | 仍能跑完确定性的 3 条意图（不依赖 LLM） | ☐ |
 
 ## 验收记录（你填）
