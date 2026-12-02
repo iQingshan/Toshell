@@ -5,11 +5,12 @@
 
 ## [v1.5.0] - 2026-12-02（issue #20/#21 收口 + 监听器修正 + Agent 工具 + 免杀基线）
 
-**一句话**：按 `docs/SOLUTION-v1.5.md` 的 A 轨道把两个 open issue 收掉，并把免杀基线的第一步（自查表 + 工具链报错）落地；协议帧与载荷模板**未改动**。
+**一句话**：把 GitHub 上两个 open issue（#20 / #21）收掉，叠加监听器启动面收敛、AI 副驾驶工具面扩充与免杀基线第一步（自查表 + 工具链报错）；协议帧与载荷模板**未改动**，版本号仍为 1.5.0。
 
 **监听器（issue #21 根因）**
 - 按 `listener.protocol` **只启动对应的监听器**：旧行为固定"TCP 先绑、成功就跳过 HTTP"，导致 `protocol=http/https` 时 HTTP 监听器从未启动 —— 这正是"CDN+HTTPS 看不到证书"与"轮询模式下交互式 Shell 一直连接中"的共同原因。
 - `GET /api/v1/health` 新增 `listener` 段：`serving`（tcp/http/https）、`tls`、`cert_fingerprint`，排查证书问题不用再猜。
+- **默认监听器记录随配置自愈**：`registerDefaultListener` 命中已有行时同步 `type / protocol / bind_addr / bind_port / public_addr`（旧逻辑只改 status），因此把 `listener.protocol` 从 http 改回 tcp 后，监听器页不再残留 `http://<public_host>:<port>` 的过期行。
 
 **工具链与 DLL（issue #20）**
 - 构建失败分类：工具链/参数类（mingw/gcc/CGO/不支持/garble/upx）返回 **400 + 原因**，不再是 500"服务器故障"。
@@ -22,8 +23,6 @@
 - 构建响应新增 `evasion_selfcheck`：如实列出档位、Go 指纹擦除、字符串混淆、garble/UPX、PE 资源、签名状态，不做承诺只回答"做了什么"。
 - 构建页的免杀开关**全部默认不勾选**（garble / UPX / 反沙箱扫描 / BOF / 签名 / 内存模块），需要时手动开；
   勾选后 `evasion_selfcheck` 会如实反映实际生效情况。
-
-
 
 **AI 副驾驶增强（v1.5.0）**
 - 工具面补齐并**开放给副驾驶**：`payload_build`（一句话出载荷，danger 需审批）、`sessions_bulk_command`（多机下发）、
@@ -40,6 +39,8 @@
 - **前端卡顿**：副驾驶流式增量 60ms 批量写入；markdown 解析加 80 条 LRU 缓存；仪表盘关图表动画；
   仪表盘/会话列表/副驾驶的定时轮询在后台标签页暂停。
 - **release 目录同步**：README/USAGE/`configs/server.yaml.example` 与仓库一致，删掉重建备份 `toserver.exe~`。
+  `release/configs/server.yaml.example` 补齐为 `payload_host_enabled: false` / `payload_host_port: 0` / `protocol: tcp`（此前仍是 `true`，
+  拿示例配置起服务会多拉起一个载荷托管 HTTP 端口）。
 
 **HTTP 轮询模式交互提速（v1.5.0）**
 - 载荷端改为**自适应轮询**：本次心跳拿到任务/下行帧（shell、隧道、文件指令）→ **300ms** 后再拉一次；
@@ -55,30 +56,13 @@
   `httpMode` 下 `writeQueue == nil` 直接 return false —— shell 输出全部静默丢弃，面板表现为"一直连接中"。
   现在 `sendPacket` 在 HTTP 模式走 POST；**需要重新生成 http 载荷**才生效。
 
-**后续同版补齐（均属 v1.5.0，未单独升版）**
-（issue #21 剩余两条 + 会话与历史持久化）
-
-**一句话**：把 #21 里两条体验类欠账补上——终端输出不再切菜单就丢、副驾驶支持多会话保存/载入/删除。
-
-**终端输出历史（#21-3）**
-- `TerminalComponent` 新增 `persistKey`：按会话把最近的输出存入 localStorage（限长 400 KB），切菜单/刷新/重连后自动回填并提示“已恢复上次输出历史”。
-- 「清空」同步清掉本地历史；会话详情的 Shell 标签与左侧「终端」页都已接上。
-
-**副驾驶多会话（#21-4）**
+**副驾驶多会话（#21-4，同版补齐）**
 - 服务端新增 `copilot_conversations` 表 + `GET/POST /api/v1/copilot/conversations`、`GET/DELETE /api/v1/copilot/conversations/{id}`（单会话消息体上限 2 MiB）。
 - Copilot 左侧栏新增「对话记录」：保存当前对话 / 点标题载入 / 删除 / 新建；无库部署时显示“服务端未启用会话持久化”，不影响聊天。
-（Agent 工具补齐 + 免杀默认档位）
-
-**一句话**：AI 副驾驶现在能自己出载荷/看代理/自检上线可达性；默认构建也不再是"光杆 PE"。
-
-**Agent 工具（AGENT-PLAN L1 第一批）**
-- `payload_build`：一句话出载荷（os/arch/format/profile/protocol/server_url 均可省），返回 id / 体积 / sha256 / 下载与托管地址；属 danger 级，需审批。
-- `reachability_diag`：只读自检“为什么不上线”（协议/端口/public_host/TLS 证书/实际监听器/托管配置）。
-- 两者都进入统一工具注册表（`mcp.ToolDef`），对外 MCP 与内置 AI 同源。
 
 **免杀默认档位（Tier 0 落地）**
 - 未显式指定任何资源字段时，Windows 产物（exe/bin/dll）**默认套中性资源预设**，并默认 `resource_timestamp_mode=random`（不再跨样本同时间戳）。
-- 显式写 `resource_preset: "off"` 可关掉（回到 v1.5.1 行为）；`evasion_selfcheck` 会如实显示“已注入”。
+- 显式写 `resource_preset: "off"` 可关掉；`evasion_selfcheck` 会如实显示“已注入”。
 
 ## [v1.4.3] - 2026-11-05（issue 集中处理）
 
