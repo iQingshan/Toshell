@@ -61,6 +61,12 @@ type HTTPListener struct {
 	// 由调用方回退到拟态响应（与"路径不存在"不可区分）。
 	payloadHost func(w http.ResponseWriter, r *http.Request, rest string) bool
 
+	// certFile / certFP（v1.5.0）：本次实际生效的证书路径与指纹。
+	// cert_file 为空时会落成自动生成的自签证书，健康接口/日志据此如实回显
+	// "这次到底给的是哪份证书"，排查 TLS 问题不用再猜。
+	certFile string
+	certFP   string
+
 	// ─── 会话令牌（审计 M2）───────────────────────────────────────────────
 	// sessionID → 每次注册时生成的 32 字节随机 hex token。
 	//
@@ -376,19 +382,36 @@ func (l *HTTPListener) Start() error {
 	}
 
 	scheme := "http"
-	if l.cfg.TLSEnabled && l.cfg.CertFile != "" && l.cfg.KeyFile != "" {
-		scheme = "https"
-		cert, cerr := tls.LoadX509KeyPair(l.cfg.CertFile, l.cfg.KeyFile)
+	// TLS 是否"应该"生效：显式 tls_enabled 或协议就是 https。
+	// 旧实现只在 cert_file/key_file 都非空时才包 TLS，否则静默按明文起服务 ——
+	// 于是按 https 构建的载荷拿 TLS 握手打明文端口，永远上不了线（v1.5.0 修复）。
+	wantTLS := l.cfg.TLSEnabled || strings.EqualFold(strings.TrimSpace(l.cfg.Protocol), "https")
+	if wantTLS {
+		certFile, keyFile, generated, cerr := ensureListenerCert(l.cfg.CertFile, l.cfg.KeyFile, l.cfg.Host, l.cfg.PublicHost)
 		if cerr != nil {
 			ln.Close()
-			return fmt.Errorf("failed to load TLS cert: %w", cerr)
+			return fmt.Errorf("listener.protocol=https/tls_enabled=true 但无法启用 TLS: %w", cerr)
 		}
+		cert, lerr := tls.LoadX509KeyPair(certFile, keyFile)
+		if lerr != nil {
+			ln.Close()
+			return fmt.Errorf("failed to load TLS cert (%s): %w", certFile, lerr)
+		}
+		l.certFile = certFile
+		l.certFP = certFingerprintPEM(certFile)
+		if generated {
+			logging.Warn("listener", "TLS 已启用但未配置 listener.cert_file/key_file：已生成自签证书 %s（植入端不校验证书，可直接用；要换成正式证书请填写 cert_file/key_file）", certFile)
+		}
+		scheme = "https"
 		ln = tls.NewListener(ln, &tls.Config{
 			Certificates: []tls.Certificate{cert},
 			MinVersion:   tls.VersionTLS12,
 		})
 	}
 	fmt.Printf("[INFO] [http-listener] HTTP polling listener started on %s://%s (mimicry=%s)\n", scheme, addr, l.cfg.MimicryProfile)
+	if scheme == "https" {
+		fmt.Printf("[INFO] [http-listener] TLS active: cert=%s sha256=%s\n", l.certFile, l.certFP)
+	}
 
 	go func() {
 		err := l.server.Serve(ln)
@@ -443,6 +466,15 @@ func (l *HTTPListener) checkHeartbeats() {
 			}
 		}
 	}
+}
+
+// CertFingerprint 返回本次实际生效的证书指纹（未启用 TLS 时为空）。
+// 供健康接口/日志如实回显，避免"配置写了 https、实际却是明文"这类哑失败。
+func (l *HTTPListener) CertFingerprint() string {
+	if l == nil {
+		return ""
+	}
+	return l.certFP
 }
 
 func (l *HTTPListener) Stop() {

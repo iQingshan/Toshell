@@ -56,6 +56,24 @@
   `httpMode` 下 `writeQueue == nil` 直接 return false —— shell 输出全部静默丢弃，面板表现为"一直连接中"。
   现在 `sendPacket` 在 HTTP 模式走 POST；**需要重新生成 http 载荷**才生效。
 
+**HTTPS 监听修复：配了 https 就必须真的走 TLS（v1.5.0 同日）**
+- **根因**：`HTTPListener.Start()` 只在 `cert_file`、`key_file` **都非空**时才包 TLS，否则按明文起服务，
+  日志照样打印 `HTTP polling listener started on http://…`。于是"protocol=https / tls_enabled=true 但没填证书"
+  的部署实际是一个明文端口：`curl http://…` 一切正常，而按 `https://` 构建的载荷拿 TLS 握手打明文端口，
+  永远上不了线（windows / linux 载荷都一样）。
+- **修复 1**：协议是 https 或 `tls_enabled=true` 时必须真的提供 TLS；未配证书时**自动生成自签证书**
+  （`data/tls/c2-selfsigned.crt|key`，RSA 2048、1 年、SAN 含 bind/public host 与本机名，已存在且未过期则复用），
+  生成失败才让启动失败并报原因 —— 不再静默降级。
+- **修复 2**：面板创建/编辑监听器时，`type=http` 分支以前**无条件把 protocol 改写成 `http`**，
+  选 https 的监听器落库后变成 http；现在 https 原样保留，并自动置 `options.tls_enabled=true`、
+  证书缺省继承全局 `listener.cert_file/key_file`。面板启动监听器同样按"协议是 https 就用 TLS"装配。
+- **修复 3（可观测）**：日志新增 `TLS active: cert=… sha256=…`；`GET /api/v1/health` 的 `listener`
+  段以**实际加载的证书**为准回显 `serving/tls/cert_fingerprint`；`reachability_diag` 增加一条明确结论：
+  协议要求 TLS 但监听器未生效时直接指出"按 https 构建的载荷会握手失败"。
+- **回归测试**：`TestHTTPSListenerEnabledWithoutCertFiles`（无证书时 https 必须能握手、明文必须 400/失败）、
+  `TestHTTPSListenerUsesConfiguredCert`、`TestEnsureSelfSignedCertReused`；端到端实测：`protocol: https`
+  + 无证书 + 自签 → 按 https 构建的 Windows 载荷 10s 内上线。
+
 **副驾驶多会话（#21-4，同版补齐）**
 - 服务端新增 `copilot_conversations` 表 + `GET/POST /api/v1/copilot/conversations`、`GET/DELETE /api/v1/copilot/conversations/{id}`（单会话消息体上限 2 MiB）。
 - Copilot 左侧栏新增「对话记录」：保存当前对话 / 点标题载入 / 删除 / 新建；无库部署时显示“服务端未启用会话持久化”，不影响聊天。

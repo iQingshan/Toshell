@@ -546,7 +546,15 @@ func (s *Server) Start() error {
 				s.apiServer.RegisterRuntimeListener(s.config.Listener.ID, s.httpListener, s.httpListener.Stop)
 				// HTTP 监听器在跑：托管下载地址可用 + 健康接口能回显证书指纹
 				s.apiServer.SetPayloadHostReady(true)
-				s.apiServer.SetListenerRuntime(proto, s.config.Listener.TLSEnabled, certFingerprint(s.config.Listener.CertFile))
+				// v1.5.0 修复：TLS 是否真的生效以**监听器实际加载的证书**为准，
+				// 不再拿配置里的 cert_file 猜（cert_file 留空时监听器会自动生成自签证书，
+				// 旧写法会让健康接口报 tls=false 而实际已经是 https）。
+				tlsOn := s.config.Listener.TLSEnabled
+				fp := certFingerprint(s.config.Listener.CertFile)
+				if hfp := s.httpListener.CertFingerprint(); hfp != "" {
+					tlsOn, fp = true, hfp
+				}
+				s.apiServer.SetListenerRuntime(proto, tlsOn, fp)
 			}
 		}
 	default:

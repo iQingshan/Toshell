@@ -129,13 +129,31 @@ func (s *Server) createListenerHandler(w http.ResponseWriter, r *http.Request) {
 		req.Protocol = "tcp"
 	}
 	if req.Type == "http" {
-		req.Protocol = "http"
+		// v1.5.0 修复：以前无条件把 protocol 改写成 "http"，面板上明明选了 https
+		// 的监听器落库后变成 http —— 启动时按明文监听，按 https 构建的载荷永远
+		// 上不了线。现在只把空值/tcp 兜底成 http，https 原样保留。
+		switch strings.ToLower(strings.TrimSpace(req.Protocol)) {
+		case "https":
+			req.Protocol = "https"
+		case "http", "":
+			req.Protocol = "http"
+		default:
+			http.Error(w, `{"error":"type=http 的监听器 protocol 仅支持 http / https"}`, http.StatusBadRequest)
+			return
+		}
 	}
 	if req.Type == "websocket" {
 		req.Protocol = "websocket"
 	}
 	if req.Type == "mqtt" {
 		req.Protocol = "mqtt"
+	}
+	// protocol=https 必须有 TLS：显式置位，避免 options 里漏填 tls_enabled 时悄悄跑明文。
+	if req.Protocol == "https" {
+		if req.Options == nil {
+			req.Options = map[string]interface{}{}
+		}
+		req.Options["tls_enabled"] = true
 	}
 
 	db := database.Get()
@@ -273,6 +291,19 @@ func (s *Server) updateListenerHandler(w http.ResponseWriter, r *http.Request) {
 		CreatedAt:   existing.CreatedAt,
 		Options:     existing.Options,
 	}
+	// v1.5.0 修复：把监听器改成 https 时必须同时把 TLS 打开，
+	// 否则 DB 记的是 https、实际按明文监听，https 载荷永远不上线。
+	if strings.EqualFold(strings.TrimSpace(updated.Protocol), "https") &&
+		(updated.Type == "" || updated.Type == "http") {
+		updated.Type = "http"
+		updated.Options.TLSEnabled = true
+		if strings.TrimSpace(updated.Options.CertFile) == "" {
+			updated.Options.CertFile = s.cfg.Listener.CertFile
+		}
+		if strings.TrimSpace(updated.Options.KeyFile) == "" {
+			updated.Options.KeyFile = s.cfg.Listener.KeyFile
+		}
+	}
 
 	if err := db.UpdateListener(updated); err != nil {
 		http.Error(w, `{"error":"`+err.Error()+`"}`, http.StatusInternalServerError)
@@ -372,9 +403,12 @@ func (s *Server) startListenerByID(id string) error {
 		// 分散到每个监听器上一定会出现"载荷按 A 路径构建、B 监听器不认"的死结。
 		WSPath:          live.Listener.WSPath,
 		WSHostAllowlist: live.Listener.WSHostAllowlist,
-		TLSEnabled:      rec.Options.TLSEnabled,
-		CertFile:        rec.Options.CertFile,
-		KeyFile:         rec.Options.KeyFile,
+		// TLS：协议是 https 就必须真的走 TLS（v1.5.0 修复）。
+		// 证书优先用该监听器 options 里的，未填则继承全局 listener.cert_file/key_file；
+		// 两者都空时由监听器侧自动生成自签证书，而不是静默降级成明文 HTTP。
+		TLSEnabled: rec.Options.TLSEnabled || strings.EqualFold(strings.TrimSpace(rec.Protocol), "https"),
+		CertFile:   firstNonEmpty(rec.Options.CertFile, live.Listener.CertFile),
+		KeyFile:    firstNonEmpty(rec.Options.KeyFile, live.Listener.KeyFile),
 	}
 
 	// 装配与 main.go 一致的组件回调

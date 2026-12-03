@@ -215,6 +215,13 @@ func (s *Server) toolReachabilityDiag(map[string]string) (interface{}, error) {
 	add(strings.TrimSpace(l.PublicHost) == "", "未配 `listener.public_host`：构建出的 server_url 会落到本机/回环，目标机回不来")
 	add(strings.ToLower(l.Protocol) == "http" && l.TLSEnabled && strings.TrimSpace(l.CertFile) == "",
 		"`listener.protocol=http` 且 `tls_enabled=true` 但未配 `cert_file`：TLS 不会生效")
+	// v1.5.0：方案写了 https，就必须真在跑 TLS。旧实现会静默降级成明文，
+	// 结果是"curl 能通、https 载荷永远不上线"——这里把它变成一条明确结论。
+	if strings.EqualFold(strings.TrimSpace(l.Protocol), "https") || l.TLSEnabled {
+		add(!tlsOn || certFP == "",
+			fmt.Sprintf("协议要求 TLS（protocol=%s, tls_enabled=%v）但当前监听器 TLS 未生效（serving=%s, cert_fingerprint=%q）：按 https 构建的载荷会握手失败、永远不上线；确认 `cert_file`/`key_file` 或让监听器自动生成自签证书后重启",
+				l.Protocol, l.TLSEnabled, kind, certFP))
+	}
 	add(kind == "tcp" && strings.HasPrefix(strings.ToLower(l.Protocol), "http"),
 		fmt.Sprintf("配置协议是 %s，但实际跑的是 %s：请重启使配置生效", l.Protocol, kind))
 	if tlsOn && certFP == "" {
