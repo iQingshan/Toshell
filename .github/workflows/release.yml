@@ -234,6 +234,20 @@ jobs:
 
             使用前请修改配置文件，安装go和相关go类库。
 
+            **本版重点**
+            - **监听器启动面**：按 `listener.protocol` 只启动对应的一个监听器（tcp / http / https）；
+              载荷托管改为默认关闭（`payload_host_enabled: false`），不再额外占端口。
+            - **HTTPS 真 TLS（本版修复）**：`protocol: https` 或 `tls_enabled: true` 时必须真的走 TLS ——
+              未配置 `cert_file`/`key_file` 时自动生成自签证书（`data/tls/c2-selfsigned.crt`），
+              不再静默降级成明文；面板创建/编辑的 https 监听器也不会再被改写成 http。
+              之前"curl 正常但 https 载荷永远不上线"就是这个原因，**重启服务端即可，已构建的 https 载荷无需重打**。
+            - **HTTP 轮询交互提速**：载荷端自适应轮询（有任务/下行帧后 300ms 追拉，空闲退避上限 10s），
+              交互从"等一次心跳"降到亚秒级；并修复 HTTP 模式下交互式 Shell 输出被丢弃。
+            - **AI 副驾驶增强**：新增 `payload_build` / `sessions_bulk_command` / `task_history` /
+              `reachability_diag` 工具，支持多会话保存与载入，审批弹窗自动收尾。
+            - **免杀基线**：构建页免杀开关全部默认不勾选；构建响应返回 `evasion_selfcheck`，
+              如实列出档位 / Go 指纹擦除 / 字符串混淆 / garble / UPX / PE 资源 / 签名状态。
+
             更新日志：[更新日志](https://github.com/${{ github.repository }}/blob/main/CHANGELOG.md)
 
             项目介绍：[项目介绍](https://github.com/${{ github.repository }}/blob/main/README.md)
