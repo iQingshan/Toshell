@@ -1,6 +1,6 @@
 # ToShell Team Server 使用说明
 
-> **当前版本: v1.5.0(监听器/工具链修正 + Agent 工具 + 免杀自查;2026-12-02 发布)** · 更新日志见 [CHANGELOG.md](CHANGELOG.md) 与文末「附」章节。
+> **当前版本: v1.5.1(issue #22/#23/#24/#25 修复;2026-12-30 发布)** · 更新日志见 [CHANGELOG.md](CHANGELOG.md) 与文末「附」章节。
 
 > ToShell 是一个自托管的 C2(命令与控制)框架,用于授权红队演练、渗透测试与安全研究。请仅在获得授权的前提下使用。
 
@@ -553,13 +553,19 @@ python scripts/reset_release_db.py --db release/data/toshell.db
 - **终端输出历史**:每个会话的 Shell 输出按 `toshell-term:<session_id>` 存本地(限 400 KB),切菜单/刷新/重连后自动回填;「清空」一并清本地历史。
 - **副驾驶多会话**:新增 `copilot_conversations` 表与 `GET/POST /api/v1/copilot/conversations`、`GET/DELETE /{id}`;Copilot 左侧栏可保存/载入/删除、「新建」。
 
+### v1.5.1(issue #22/#23/#24/#25 修复)
+
+- **#22 载荷体积**:C 植入端支持 `shellcode(Hex)` / `shellcode(.bin)`——C exe 约 52KB、shellcode_bin 约 77KB(Hex 文本约 155KB),对比 Go `shellcode_bin` 约 2.9MB(Hex 约 5.9MB);修复 msys2 mingw64 gcc 子进程 PATH 缺 msys bin 导致 `C build failed: exit status 1` 且无输出;Go + shellcode 时页面提示可切 C 或 light 档案。
+- **#23 大文件传输**:HTTP 轮询通道的重活任务(file_download/file_upload 等)异步化——下载大文件时心跳/Shell/文件列表不再被堵住;传输类任务超时 180s→30 分钟,分块 1MB→512KB,发送前写队列背压;服务端直传完成后额外硬链接一份原始文件名到 `data/transfers/<会话ID>/<原文件名>`(不额外占磁盘),`.meta` 增加 `saved_path`;行动时间线显示保存路径并提供「下载到本机」按钮。
+- **#24 Shell 交互**:服务端新增 `\x00MODE\x00`(remote-echo / local-echo)与 `\x00HINT\x00`(提示横幅)控制帧;Linux/macOS PTY 下前端原样透传按键(修复重复回显、多一次回车、方向键/历史错乱与每键等往返);输出队列 100→2048 帧、发送带 2s 超时;新增 Ctrl+Shift+C / Ctrl+Insert 复制选区、Ctrl+Shift+A 全选、Ctrl+Shift+V / Shift+Insert 粘贴、复制选区/导出历史按钮;选区背景改半透明;切换会话重建终端与 WS。
+- **#25 副驾驶滚动**:流式输出仅在用户贴近底部时自动跟随,上滚查看历史后不再被拽回;新增「↓ 回到底部」按钮;流式滚动用 rAF 节流且不使用平滑动画。
 ### v1.5.0(issue #20/#21 收口 + Agent 工具 + 免杀基线)
 
 - **监听器按协议启动**:`listener.protocol=tcp` 只启 TCP;`http`/`https` 只启 HTTP(证书由 `tls_enabled` + `cert_file`/`key_file` 决定)。修正了"CDN+HTTPS 看不到证书"与"轮询模式下交互式 Shell 一直连接中"。
 - **健康接口回显监听器**:`GET /api/v1/health` 新增 `listener.serving` / `tls` / `cert_fingerprint`。
 - **DLL 与工具链**:构建失败分类为 400 + 原因(不再 500);DLL 产物后校验 `IMAGE_FILE_DLL` 与导出函数。
 - **Agent 安全**:工具调用入口加 panic 隔离,单个工具崩溃不再打挂服务端。
-- **免杀自查**:构建响应返回 `evasion_selfcheck`(档位/指纹擦除/混淆/garble/UPX/资源/签名);构建页 garble 默认开。
+- **免杀自查**:构建响应返回 `evasion_selfcheck`(档位/指纹擦除/混淆/garble/UPX/资源/签名);构建页免杀开关全部默认不勾选。
 
 ### v1.4.3(issue 集中处理)
 

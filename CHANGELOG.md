@@ -3,11 +3,11 @@
 本项目采用 [语义化版本](https://semver.org/lang/zh-CN/)。所有值得注意的改动都会记录在本文件。
 后续优化方向（含驱动能力分档、内存执行加固、屏幕流跨平台、平台工具库与远程加载型红队能力等）见 [ROADMAP.md](ROADMAP.md)。
 
-## [v1.5.0] - 2026-12-02（issue #20/#21 收口 + 监听器修正 + Agent 工具 + 免杀基线）
+## [v1.5.1] - 2026-12-30（issue #22/#23/#24/#25 修复）
 
-**一句话**：把 GitHub 上两个 open issue（#20 / #21）收掉，叠加监听器启动面收敛、AI 副驾驶工具面扩充与免杀基线第一步（自查表 + 工具链报错）；协议帧与载荷模板**未改动**，版本号仍为 1.5.0。
+**一句话**：把 GitHub 上四个 open issue 一次修完 —— C 植入端支持小体积 shellcode、大文件传输不再堵通道且落盘可见、Shell 交互对齐 PTY 语义、副驾驶可按历史滚动；版本号 1.5.1，6 平台发布包同步重出。
 
-**四个 open issue 修复（v1.5.0 同版，2026-12-30）**
+**四个 open issue 修复（v1.5.1）**
 
 **#22 载荷生成：C 植入端支持 shellcode + 体积**
 - `buildCExecutable` 放开 `shellcode` / `shellcode_bin` 交付：C 模板按 exe 编译后经 donut 转 shellcode，
@@ -49,6 +49,12 @@
   流式输出用 rAF 节流直接设 `scrollTop`（无平滑动画卡顿），并出现「↓ 回到底部」按钮。
 - 实测：`web` tsc/vite 构建通过；新增/更新单测见 `internal/server/listener/transfer_filename_test.go`、
   `internal/server/builder/toolchain_path_test.go`；Go 侧 `go test ./internal/server/...` 全绿。
+
+**说明**：v1.5.1 在 v1.5.0 基础上只做修复与体验优化，协议帧 / 加密格式未变；v1.5.0 的全部内容见下方。
+
+## [v1.5.0] - 2026-12-02（issue #20/#21 收口 + 监听器修正 + Agent 工具 + 免杀基线）
+
+**一句话**：把 GitHub 上两个 open issue（#20 / #21）收掉，叠加监听器启动面收敛、AI 副驾驶工具面扩充与免杀基线第一步（自查表 + 工具链报错）；协议帧与载荷模板**未改动**，版本号仍为 1.5.0。
 
 **监听器（issue #21 根因）**
 - 按 `listener.protocol` **只启动对应的监听器**：旧行为固定"TCP 先绑、成功就跳过 HTTP"，导致 `protocol=http/https` 时 HTTP 监听器从未启动 —— 这正是"CDN+HTTPS 看不到证书"与"轮询模式下交互式 Shell 一直连接中"的共同原因。

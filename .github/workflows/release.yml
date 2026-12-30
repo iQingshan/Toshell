@@ -231,29 +231,45 @@ jobs:
           # 重复追加 "Full Changelog: ..."，导致正文被刷屏。
           body: |
             Toshell ${{ github.ref_name }}
-
+            
             使用前请修改配置文件，安装go和相关go类库。
-
-            **本版重点**
-            - **监听器启动面**：按 `listener.protocol` 只启动对应的一个监听器（tcp / http / https）；
-              载荷托管改为默认关闭（`payload_host_enabled: false`），不再额外占端口。
-            - **HTTPS 真 TLS（本版修复）**：`protocol: https` 或 `tls_enabled: true` 时必须真的走 TLS ——
-              未配置 `cert_file`/`key_file` 时自动生成自签证书（`data/tls/c2-selfsigned.crt`），
-              不再静默降级成明文；面板创建/编辑的 https 监听器也不会再被改写成 http。
-              之前"curl 正常但 https 载荷永远不上线"就是这个原因，**重启服务端即可，已构建的 https 载荷无需重打**。
-            - **HTTP 轮询交互提速**：载荷端自适应轮询（有任务/下行帧后 300ms 追拉，空闲退避上限 10s），
-              交互从"等一次心跳"降到亚秒级；并修复 HTTP 模式下交互式 Shell 输出被丢弃。
-            - **AI 副驾驶增强**：新增 `payload_build` / `sessions_bulk_command` / `task_history` /
-              `reachability_diag` 工具，支持多会话保存与载入，审批弹窗自动收尾。
-            - **免杀基线**：构建页免杀开关全部默认不勾选；构建响应返回 `evasion_selfcheck`，
-              如实列出档位 / Go 指纹擦除 / 字符串混淆 / garble / UPX / PE 资源 / 签名状态。
-
+            
+            **本版修复（v1.5.1，issue #22 / #23 / #24 / #25）**
+            
+            - **#22 载荷体积 / C 植入端 shellcode**
+              - C 植入端新增 `shellcode(Hex)` 与 `shellcode(.bin)` 交付：C exe 约 52KB 经 donut 转出约 77KB 的 shellcode（Hex 文本约 155KB），
+                对比 Go `shellcode_bin` 约 2.9MB（Hex 文本约 5.9MB）小约 37 倍；构建页选 C 时格式列出 exe / Shellcode(Hex) / Shellcode(.bin) / raw。
+              - Go 的 shellcode 体积由 Go 运行时决定（donut 不压缩）：选 Go + shellcode 时页面提示可改选 `light` 精简档案或 C 植入端。
+              - 修复 msys2 mingw64 `cc1.exe` 因 PATH 缺 msys bin 而静默失败（`C build failed: exit status 1` 且无输出）：构建时为子进程 PATH 前置 gcc 所在目录。
+            - **#23 大文件传输不再堵通道，保存位置可见**
+              - 载荷端：HTTP 轮询通道的重活任务（file_download/file_upload 等）改为独立 goroutine + 并发闸，下载大文件时心跳、Shell、文件列表不再卡死；
+                传输类任务超时 180s → 30 分钟；分块 1MB → 512KB；发送前做写队列背压。
+              - 服务端：直传完成后额外硬链接一份原始文件名到 `data/transfers/<会话ID>/<原文件名>`（不额外占磁盘），`.meta` 增加 `saved_path`。
+              - 行动时间线：大文件下载完成后直接显示「已保存到服务器 data/transfers/...（大小）」，并新增「下载到本机」按钮。
+            - **#24 Shell 交互（Linux PTY / 提示 / 复制 / 切会话）**
+              - 终端输入改为远端回显优先（`\x00MODE\x00` 控制帧区分 remote-echo / local-echo）：Linux/macOS PTY 下前端原样透传按键，
+                修复「命令打印两遍 + 多一次回车 + 方向键/历史命令错乱 + 每键等往返」；Windows cmd 管道保留本地行编辑。
+              - 15 秒无回显提示改为 `\x00HINT\x00` 控制帧，前端渲染为顶部横幅（收到输出自动收起），不再写进终端输出/历史。
+              - Shell 输出队列 100 → 2048 帧、发送带 2s 超时，不再一满就丢输出。
+              - 新增 Ctrl+Shift+C / Ctrl+Insert 复制选区、Ctrl+Shift+A 全选、Ctrl+Shift+V / Shift+Insert 粘贴；工具栏新增复制选区 / 导出历史(.log)；
+                选区背景改半透明（不再像蒙层盖字）；切换会话时终端与 WS 重建，右侧 Shell 面板不再显示上一个会话内容。
+            - **#25 AI 副驾驶滚动**
+              - 流式输出仅在用户贴近底部时自动跟随；上滚查看历史后不再被拽回；新增「↓ 回到底部」按钮；流式滚动用 rAF 节流且不使用平滑动画。
+            
+            **v1.5.0 的全部内容仍包含**：监听器按 `listener.protocol` 只启一个；`protocol: https` 必须真走 TLS（未配 `cert_file`/`key_file` 时自动生成
+            自签证书 `data/tls/c2-selfsigned.crt`，不再静默降级成明文）；HTTP 轮询自适应提速与 HTTP 模式 Shell 输出修复；AI 副驾驶工具面
+            （`payload_build` / `sessions_bulk_command` / `task_history` / `reachability_diag`）与多会话保存；`evasion_selfcheck` 免杀自查；终端历史持久化。
+            
+            **版本**：1.5.1（6 平台：windows amd64/386、linux amd64/arm64、darwin amd64/arm64）。
+            **升级提示**：覆盖 `toserver(.exe)` 即可；`release/configs/server.yaml` 的 `listener.protocol` 需与实际通道一致（tcp / http / https）。
+            已构建的 https 载荷无需重打；HTTP 载荷建议重打以获得自适应轮询与 Shell 修复。
+            
             更新日志：[更新日志](https://github.com/${{ github.repository }}/blob/main/CHANGELOG.md)
-
+            
             项目介绍：[项目介绍](https://github.com/${{ github.repository }}/blob/main/README.md)
-
+            
             使用说明：[使用说明](https://github.com/${{ github.repository }}/blob/main/USAGE.md)
-
+            
             Bug或者建议请提交issue。
           files: |
             dist/*.zip
