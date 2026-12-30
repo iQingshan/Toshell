@@ -925,7 +925,7 @@ export function Builds() {
                   <select name="language" value={formData.language || 'go'} onChange={handleInputChange}>
                     <option value="go">Go（全功能）</option>
                     <option value="c" disabled={!builderInfo?.languages?.c}>
-                      C（超小体积 ~50KB）{!builderInfo?.languages?.c ? ' — 未检测到 mingw gcc' : ''}
+                      C（超小体积：exe ~50KB / shellcode ~80KB）{!builderInfo?.languages?.c ? ' — 未检测到 mingw gcc' : ''}
                     </option>
                   </select>
                   {formData.language === 'c' ? (
@@ -978,6 +978,16 @@ export function Builds() {
                       </>
                     )}
                   </select>
+                  {/* issue #22：Go 的 shellcode 是先编出完整 exe 再经 donut 转换，天然 5–7MB；
+                      页面上直接说清"要小体积请切到 C"，避免以为 C shellcode 支持没生效。 */}
+                  {['shellcode', 'shellcode_bin'].includes(formData.format) && (formData.language || 'go') !== 'c' && (
+                    <p className="form-hint" style={{ color: 'var(--color-warning, #d97706)', lineHeight: 1.6 }}>
+                      Go 的 shellcode 会先编出完整 exe 再转换（约 5–7 MB）。
+                      {builderInfo?.languages?.c
+                        ? '要小体积请把「植入端语言」切到 C：C 的 shellcode 约 80 KB（支持 Windows exe/shellcode(.bin)/shellcode(Hex)/raw）。'
+                        : '要小体积请把「植入端语言」切到 C（当前未检测到可用的 mingw gcc）。'}
+                    </p>
+                  )}
                 </div>
                 <div className="form-group">
                   <label>回连通道</label>
