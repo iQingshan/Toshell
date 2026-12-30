@@ -2,6 +2,7 @@ package builder
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -11,7 +12,10 @@ import (
 // withPathPrefix 负责把 gcc 所在目录前置到子进程 PATH。
 func TestWithPathPrefix(t *testing.T) {
 	sep := string(os.PathListSeparator)
-	dir := `C:\msys64\mingw64\bin`
+	// 测试用路径不能带盘符冒号：Linux 上 os.PathListSeparator 也是 ':'，会把
+	// `C:\...` 拆成 `C` 和 `\...`（CI 的 ubuntu runner 上曾因此误报）。
+	// 用 filepath.Join 生成当前平台风格、无冒号的路径。
+	dir := filepath.Join("opt", "mingw64", "bin")
 
 	out := withPathPrefix([]string{"FOO=1", "Path=/usr/bin"}, dir)
 	found := false
