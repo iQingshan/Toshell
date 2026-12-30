@@ -204,8 +204,27 @@ func processFileDownChunk(sessionID string, chunk fileDownChunk) (int, error) {
 		if info.Size() != chunk.Size {
 			return 0, fmt.Errorf("done %s size mismatch: got %d want %d (chunk lost?)", target, info.Size(), chunk.Size)
 		}
-		meta := fmt.Sprintf(`{"transfer_id":%q,"filename":%q,"size":%d}`, chunk.TransferID, chunk.Filename, chunk.Size)
-		if err := os.WriteFile(target+".meta", []byte(meta), 0o644); err != nil {
+		// issue #23：除了不透明的 transfer_id 文件，再硬链接一份「原始文件名」到同目录，
+		// 操作员在服务器 data/transfers/<sessionID>/ 下直接就能看到 app.jar（硬链接不额外占磁盘）。
+		// 下载接口 /api/v1/files/transfer 仍按 transfer_id 取文件，保持向下兼容。
+		savedPath := target
+		if safeName := sanitizeTransferFilename(chunk.Filename); safeName != "" && safeName != chunk.TransferID {
+			linkPath := filepath.Join(dir, safeName)
+			if _, serr := os.Stat(linkPath); serr != nil {
+				if lerr := os.Link(target, linkPath); lerr == nil {
+					savedPath = linkPath
+				}
+			} else if fi, ferr := os.Stat(linkPath); ferr == nil && fi.Size() == info.Size() {
+				savedPath = linkPath
+			}
+		}
+		metaBytes, _ := json.Marshal(map[string]interface{}{
+			"transfer_id": chunk.TransferID,
+			"filename":    chunk.Filename,
+			"size":        chunk.Size,
+			"saved_path":  savedPath,
+		})
+		if err := os.WriteFile(target+".meta", metaBytes, 0o644); err != nil {
 			return 0, fmt.Errorf("write meta %s failed: %w", target+".meta", err)
 		}
 		return 0, nil
@@ -249,4 +268,43 @@ const maxTransferSize = int64(4 << 30)
 type taskManagerIf interface {
 	ListReplayable(sessionID string) []*types.TaskInfo
 	GetTransfer(taskID uint64) (*task.TransferState, bool)
+}
+
+// sanitizeTransferFilename 把植入端上报的原始文件名清洗成安全的磁盘文件名：
+// 只取 base 名、去掉路径分隔符与 Windows 非法字符、控制字符，限长 120 字符；
+// 空名 / "." / ".." 一律判无效（调用方回退到 transfer_id）。
+func sanitizeTransferFilename(name string) string {
+	name = strings.ReplaceAll(name, "\\", "/")
+	if i := strings.LastIndex(name, "/"); i >= 0 {
+		name = name[i+1:]
+	}
+	name = strings.TrimSpace(name)
+	if name == "" || name == "." || name == ".." {
+		return ""
+	}
+	var b strings.Builder
+	for _, r := range name {
+		switch {
+		case r < 0x20, r == 0x7f:
+			b.WriteRune('_')
+		case r == '<', r == '>', r == ':', r == '"', r == '|', r == '?', r == '*':
+			b.WriteRune('_')
+		default:
+			b.WriteRune(r)
+		}
+	}
+	out := b.String()
+	runes := []rune(out)
+	if len(runes) > 120 {
+		ext := []rune(filepath.Ext(out))
+		if len(ext) > 20 {
+			ext = nil
+		}
+		keep := 120 - len(ext)
+		if keep < 1 {
+			keep = 1
+		}
+		out = string(runes[:keep]) + string(ext)
+	}
+	return out
 }

@@ -1062,6 +1062,42 @@ func taskWorker(gen uint64) {
 // heavyWg 跟踪进行中的重活任务，run() 返回前带超时等待排空。
 var heavyWg sync.WaitGroup
 
+// dispatchTask 按"重活/轻任务"分层调度（issue #23）。
+// TCP/WS 的读循环走 taskCh + taskWorker；HTTP 轮询通道原先在轮询循环里同步
+// executeTask，大文件下载会把心跳/Shell/文件列表整段堵死。现在两条通道统一走这里：
+//   - 重活（file_download/file_upload/screenshot/...）：独立 goroutine + 并发闸；
+//   - 轻任务：仍同步执行（保持共享状态安全与原有顺序语义）。
+func dispatchTask(task Task, gen uint64) {
+	if !isHeavyTask(task.TaskType) {
+		executeAndSendResult(task, gen, 0)
+		return
+	}
+	heavyWg.Add(1)
+	go func(t Task) {
+		defer heavyWg.Done()
+		defer func() {
+			if r := recover(); r != nil {
+				// 重活任务 panic 兜底：不回结果（服务端按超时处理），绝不终止进程
+			}
+		}()
+		queued := acquireHeavySlot()
+		defer releaseHeavySlot()
+		executeAndSendResult(t, gen, queued.Milliseconds())
+	}(task)
+}
+
+// drainWriteQueue 背压（issue #23）：大文件分块发送前，若写队列积压较多就先等待，
+// 避免分块把队列灌满（sendPacket 会退化为同步写），也保证心跳/Shell 等
+// 控制帧能优先出队。仅 TCP 通道有 writeQueue；HTTP 直接返回。
+func drainWriteQueue() {
+	if writeQueue == nil || httpMode {
+		return
+	}
+	for len(writeQueue) > 64 {
+		time.Sleep(2 * time.Millisecond)
+	}
+}
+
 const (
 	// heavyMaxConcurrent 重活任务的最大并发数（默认 2）。
 	//
@@ -1201,6 +1237,12 @@ func executeTaskWithTimeout(task Task) Result {
 	timeout := execTimeout
 	if isHeavyTask(task.TaskType) {
 		timeout = heavyExecTimeout
+		// issue #23：大文件传输（>2MB 分块直传）不能用 3 分钟的"重活超时"——
+		// 300MB 在慢链路上很容易超时，任务被判超时/失败但后台仍在发送，
+		// 操作员看到"任务完成"却找不到完整文件。传输类任务单独放宽到 30 分钟。
+		if isTransferTask(task.TaskType) {
+			timeout = transferExecTimeout
+		}
 	}
 	select {
 	case res := <-ch:
@@ -1219,6 +1261,9 @@ const (
 	execTimeout = 90 * time.Second
 	// heavyExecTimeout 重活任务（plugin_exe/BOF/注入等）最大执行时长，略长。
 	heavyExecTimeout = 180 * time.Second
+	// transferExecTimeout 大文件传输任务最大执行时长（issue #23）：300MB 级别传输不能
+	// 沿用 3 分钟重活上限，否则任务被误判超时、后台传输却仍在继续。
+	transferExecTimeout = 30 * time.Minute
 )
 
 // isTransferTask 判断是否为依赖完整分块传输的任务（其结果不可跨断连缓存）。
@@ -2017,7 +2062,9 @@ func listDrives() (string, int32, string) {
 }
 
 // fileChunkSize 大文件分块直传的块大小
-const fileChunkSize = 1024 * 1024 // 1MB
+// fileChunkSize 分块大小（v1.5.0 issue #23）：1MB → 512KB。
+// 分块越小，大文件传输期间心跳/Shell 等控制帧的排队延迟越低（HTTP 轮询尤其明显）。
+const fileChunkSize = 512 * 1024 // 512KB
 
 // directTransferThreshold 超过该大小的文件改用分块直传通道,
 // 避免 base64 膨胀 33% 与一次性读入内存/回传数据库的瓶颈。
@@ -2077,6 +2124,8 @@ func downloadFile(path string, taskID uint64, data string) (string, int32, strin
 					"task_id":     taskID,
 					"data":        base64.StdEncoding.EncodeToString(buf[:n]),
 				})
+				// issue #23：发送前做队列背压，避免分块把控制通道灌满拖慢心跳/Shell
+				drainWriteQueue()
 				if !sendPacket(&Packet{
 					Magic:     [4]byte{Magic0, Magic1, Magic2, Magic3},
 					Version:   Version,

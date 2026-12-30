@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useCallback } from 'react'
 import { Send, Sparkles, Bot, User, Wrench, RefreshCw, AlertTriangle, Trash2, ListOrdered, Play, Users, ShieldCheck, ShieldX, Timer, CircleStop } from 'lucide-react'
 import { copilotApi, sessionApi, taskApi, agentApi } from '../api'
 import type { Playbook, PlaybookRun, ConsentReq } from '../api'
@@ -90,6 +90,13 @@ export function Copilot() {
   } | null>(null)
   const [showTraces, setShowTraces] = useState<Record<number, boolean>>({})
   const bottomRef = useRef<HTMLDivElement>(null)
+  // 消息滚动容器 + 「是否贴底」标记（issue #25）：
+  // 流式输出时只有用户停在底部才自动跟随；用户往上翻看过历史后不再抢滚动，
+  // 出现「回到底部」按钮由用户主动决定何时回底。
+  const chatRef = useRef<HTMLDivElement>(null)
+  const stickBottomRef = useRef(true)
+  const scrollRafRef = useRef<number | null>(null)
+  const [showJump, setShowJump] = useState(false)
   const busyRef = useRef(false)
   busyRef.current = busy
   // 剧本化面板状态
@@ -136,7 +143,41 @@ export function Copilot() {
   }
 
   useEffect(() => { loadStatus() }, [])
-  useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: 'smooth' }) }, [messages, busy])
+
+  // issue #25：原来 [messages, busy] 一变就 scrollIntoView({behavior:'smooth'})，
+  // 流式 token 每来一次就把视图硬拽到底，用户根本没法往上翻看历史。
+  // 现在：记录用户是否贴底 → 只有贴底才跟随；流式期间用 rAF 节流并直接设 scrollTop
+  // （不用 smooth，避免每 token 开一次平滑动画造成卡顿）。
+  const scrollToBottom = useCallback((smooth = false) => {
+    const el = chatRef.current
+    if (!el) return
+    if (smooth) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
+    else el.scrollTop = el.scrollHeight
+  }, [])
+
+  const handleChatScroll = useCallback(() => {
+    const el = chatRef.current
+    if (!el) return
+    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 48
+    stickBottomRef.current = nearBottom
+    setShowJump((prev) => (prev === !nearBottom ? prev : !nearBottom))
+  }, [])
+
+  useEffect(() => {
+    if (!stickBottomRef.current) return
+    if (scrollRafRef.current != null) return
+    scrollRafRef.current = window.requestAnimationFrame(() => {
+      scrollRafRef.current = null
+      scrollToBottom(false)
+    })
+  }, [messages, busy, scrollToBottom])
+
+  useEffect(() => () => {
+    if (scrollRafRef.current != null) {
+      window.cancelAnimationFrame(scrollRafRef.current)
+      scrollRafRef.current = null
+    }
+  }, [])
 
   const loadStatus = async () => {
     try {
@@ -274,6 +315,9 @@ export function Copilot() {
   const send = async () => {
     const text = input.trim()
     if (!text || busyRef.current) return
+    // 主动发送新消息 → 重置为贴底跟随，并收起「回到底部」按钮
+    stickBottomRef.current = true
+    setShowJump(false)
     setInput('')
     const userMsg: CopilotMsg = { role: 'user', content: text }
     addMessage(userMsg)
@@ -760,7 +804,8 @@ export function Copilot() {
 
         <div className="copilot-main">
 
-      <div className="copilot-chat">
+      <div className="copilot-chat-wrap">
+      <div className="copilot-chat" ref={chatRef} onScroll={handleChatScroll}>
         {messages.length === 0 && (
           <div className="copilot-empty">
             <Bot size={40} />
@@ -834,6 +879,21 @@ export function Copilot() {
         ))}
 
         <div ref={bottomRef} />
+      </div>
+      {showJump && (
+        <button
+          type="button"
+          className="copilot-jump"
+          onClick={() => {
+            stickBottomRef.current = true
+            setShowJump(false)
+            scrollToBottom(true)
+          }}
+          title="回到底部并继续跟随新输出"
+        >
+          ↓ 回到底部
+        </button>
+      )}
       </div>
 
       {/* 任务化：一键攻击链 + 子代理 */}

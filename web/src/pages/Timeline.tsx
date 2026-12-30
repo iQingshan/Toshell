@@ -17,6 +17,8 @@ interface TimelineEvent {
   sessionId?: string
   hostname?: string
   severity: 'ok' | 'err' | 'warn' | 'info'
+  /** issue #23：大文件下载任务完成后的可下载信息（时间线上直接给出保存位置与下载按钮） */
+  transfer?: { sessionId: string; transferId: string; filename: string; size?: number }
 }
 
 /** 全局行动时间线：跨会话统一时间流，操作复盘可视化 */
@@ -75,11 +77,30 @@ export function Timeline() {
       const tt = (t as unknown as { task_type?: string }).task_type
       const cmd = (t.command || tt || `#${t.id}`).slice(0, 60)
       if (t.status === 'completed' && !isNaN(done)) {
+        // issue #23：file_download 直传完成后，时间线直接写清"文件在服务器哪"
+        // （data/transfers/<会话ID>/<原始文件名>），并给一个下载到本机的按钮。
+        let detail = `exit=${t.exit_code ?? 0} · ${hostnameOf(t.session_id)}`
+        let transfer: TimelineEvent['transfer']
+        if (tt === 'file_download' && t.output) {
+          const raw = t.output.trim()
+          if (raw.startsWith('{') && raw.includes('transfer_id')) {
+            try {
+              const meta = JSON.parse(raw) as { transfer_id?: string; filename?: string; size?: number }
+              if (meta.transfer_id) {
+                const fname = meta.filename || meta.transfer_id
+                const sizeText = typeof meta.size === 'number' ? ` · ${(meta.size / 1048576).toFixed(2)} MB` : ''
+                detail = `已保存到服务器 data/transfers/${t.session_id}/${fname}${sizeText} · ${hostnameOf(t.session_id)}`
+                transfer = { sessionId: t.session_id, transferId: meta.transfer_id, filename: fname, size: meta.size }
+              }
+            } catch { /* 非直传信封，保持默认 detail */ }
+          }
+        }
         evs.push({
           id: `t-ok-${t.id}`, time: done, kind: 'task_completed',
           title: `任务完成：${cmd}`,
-          detail: `exit=${t.exit_code ?? 0} · ${hostnameOf(t.session_id)}`,
+          detail,
           sessionId: t.session_id, hostname: hostnameOf(t.session_id), severity: 'ok',
+          transfer,
         })
       } else if ((t.status === 'failed' || t.status === 'timeout') && !isNaN(done)) {
         evs.push({
@@ -150,6 +171,29 @@ export function Timeline() {
     }
   }
 
+  // issue #23：时间线上直接下载服务端已保存的直传文件（带 Bearer）
+  const downloadTransfer = useCallback(async (tr: NonNullable<TimelineEvent['transfer']>) => {
+    try {
+      const token = localStorage.getItem('toshell-token')
+      const resp = await fetch(
+        `/api/v1/files/transfer?session_id=${encodeURIComponent(tr.sessionId)}&transfer_id=${encodeURIComponent(tr.transferId)}`,
+        { headers: { Authorization: `Bearer ${token}` } }
+      )
+      if (!resp.ok) { alert('下载失败: ' + (await resp.text())); return }
+      const blob = await resp.blob()
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = tr.filename || tr.transferId
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
+    } catch (e) {
+      alert('下载失败: ' + (e instanceof Error ? e.message : String(e)))
+    }
+  }, [])
+
   const fmtTime = (t: number) => {
     const d = new Date(t)
     return d.toLocaleString('zh-CN', {
@@ -214,7 +258,19 @@ export function Timeline() {
                     <div className="timeline-marker">{kindIcon(e.kind)}</div>
                     <div className="timeline-event-main">
                       <div className="timeline-event-title">{e.title}</div>
-                      <div className="timeline-event-detail">{e.detail}</div>
+                      <div className="timeline-event-detail">
+                        {e.detail}
+                        {e.transfer && (
+                          <button
+                            type="button"
+                            className="timeline-download-btn"
+                            onClick={() => { void downloadTransfer(e.transfer!) }}
+                            title="从服务器重新下载该文件到本机"
+                          >
+                            下载到本机
+                          </button>
+                        )}
+                      </div>
                     </div>
                     <div className="timeline-event-time">{fmtTime(e.time)}</div>
                     <span className={`timeline-kind-tag kind-${e.kind}`}>{kindLabel[e.kind] || e.kind}</span>

@@ -268,3 +268,18 @@
 
 .spin { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
+
+/* issue #23：时间线上的文件下载按钮 */
+.timeline-download-btn {
+  margin-left: 8px;
+  padding: 1px 8px;
+  font-size: 11px;
+  border-radius: 4px;
+  border: 1px solid var(--color-border);
+  background: transparent;
+  color: var(--color-accent, #3b82f6);
+  cursor: pointer;
+}
+.timeline-download-btn:hover {
+  border-color: var(--color-accent, #3b82f6);
+}

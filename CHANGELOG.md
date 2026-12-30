@@ -7,6 +7,49 @@
 
 **一句话**：把 GitHub 上两个 open issue（#20 / #21）收掉，叠加监听器启动面收敛、AI 副驾驶工具面扩充与免杀基线第一步（自查表 + 工具链报错）；协议帧与载荷模板**未改动**，版本号仍为 1.5.0。
 
+**四个 open issue 修复（v1.5.0 同版，2026-12-30）**
+
+**#22 载荷生成：C 植入端支持 shellcode + 体积**
+- `buildCExecutable` 放开 `shellcode` / `shellcode_bin` 交付：C 模板按 exe 编译后经 donut 转 shellcode，
+  回连地址/密钥用的是编译期内嵌值（读不到尾部配置块也能上线）；shellcode 不签名、不注资源。
+- 构建页：语言选 C 时输出格式列出 exe / shellcode(Hex) / shellcode(.bin) / raw（不再有 dll）。
+- 实测（windows/amd64）：C exe 51,956 B → C `shellcode_bin` 79,172 B（Hex 文本 158,344 字符），
+  对比 Go `shellcode_bin` 2,974,544 B，**约 1/37 体积**。
+- 附带修复：msys2 的 mingw64 gcc 的 `cc1.exe` 依赖同目录 DLL，服务端 PATH 没有 msys bin 时会
+  以 STATUS_DLL_NOT_FOUND 静默退出（`C build failed: exit status 1, output:` 为空）。现在构建时把
+  gcc 所在目录前置进子进程 PATH（`withPathPrefix`），不再要求服务端运行环境预置 msys PATH。
+
+**#23 大文件传输：不再堵通道 + 落盘可观测**
+- 载荷端：HTTP 轮询通道也走分层调度（`dispatchTask`）——`file_download/file_upload` 等重活进独立
+  goroutine + 并发闸，轮询循环只做心跳/任务/下行帧；此前 300MB 下载会把心跳、Shell、文件列表整段堵死。
+- 传输类任务超时由 180s 放宽到 **30 分钟**（`transferExecTimeout`），不再出现"任务已超时、后台还在传"；
+  分块 1MB → **512KB**，发送前做写队列背压（`drainWriteQueue`），心跳/Shell 帧可优先出队。
+- 服务端直传落盘完成后，额外**硬链接一份原始文件名**到 `data/transfers/<sessionID>/<原始文件名>`
+  （不额外占磁盘），`.meta` 增加 `saved_path`；下载接口仍按 transfer_id 工作，向下兼容。
+- 行动时间线：`file_download` 直传任务完成后直接显示「已保存到服务器 `data/transfers/<会话>/<文件>`（大小）」
+  并提供「下载到本机」按钮（此前只显示 exit=0，不知道文件在哪）。
+- 实测：HTTP 轮询载荷下载 6MB（12 块）→ 任务 completed/exit 0、会话保持 active、
+  `data/transfers/<sid>/big-test.bin` 与 `.meta(saved_path)` 均出现。
+
+**#24 Shell 交互（Linux PTY 回显 / 提示横幅 / 复制 / 切会话）**
+- 终端输入改为**远端回显优先**：服务端新增 `\x00MODE\x00` 控制帧告知该会话是 remote-echo（Linux/macOS PTY）
+  还是 local-echo（Windows cmd 管道）。remote-echo 下前端**原样透传所有按键**（含 `\r`、ESC 序列、Tab、Ctrl+C），
+  去掉了本地行缓冲与手动 `\r\n` —— 修复"命令打印两遍 + 多一次回车 + 方向键/历史命令错乱 + 每键等往返"。
+- 15 秒无回显提示改为 `\x00HINT\x00` 控制帧 → 前端渲染为终端上方横幅（收到真实输出自动收起），
+  不再写进终端输出流、不进入可复制的历史。
+- Shell 输出队列 100 → 2048 帧，发送改带 2s 超时（`DispatchShellOutput` 每 handler 独立 goroutine），不再一满就丢输出。
+- 复制/粘贴/导出：`Ctrl+Shift+C` / `Ctrl+Insert` 复制选区（http 非安全上下文回退 `execCommand`）、
+  `Ctrl+Shift+A` 全选、`Ctrl+Shift+V` / `Shift+Insert` 走 xterm 原生粘贴；工具栏新增「复制选区」「导出历史(.log)」；
+  选区背景改半透明（不再像蒙层盖字）。
+- 切会话串台：`SessionDetail` 与 `Shell` 页的 `TerminalComponent` 加 `key={sessionId}`，切会话即重建终端与 WS。
+
+**#25 AI 副驾驶滚动**
+- 去掉 `[messages, busy]` 每次变化就 `scrollIntoView({behavior:'smooth'})` 的强制贴底；
+  改为记录"是否贴近底部"——只有用户停在底部才自动跟随，上滚查看历史后不再被拽回，
+  流式输出用 rAF 节流直接设 `scrollTop`（无平滑动画卡顿），并出现「↓ 回到底部」按钮。
+- 实测：`web` tsc/vite 构建通过；新增/更新单测见 `internal/server/listener/transfer_filename_test.go`、
+  `internal/server/builder/toolchain_path_test.go`；Go 侧 `go test ./internal/server/...` 全绿。
+
 **监听器（issue #21 根因）**
 - 按 `listener.protocol` **只启动对应的监听器**：旧行为固定"TCP 先绑、成功就跳过 HTTP"，导致 `protocol=http/https` 时 HTTP 监听器从未启动 —— 这正是"CDN+HTTPS 看不到证书"与"轮询模式下交互式 Shell 一直连接中"的共同原因。
 - `GET /api/v1/health` 新增 `listener` 段：`serving`（tcp/http/https）、`tls`、`cert_fingerprint`，排查证书问题不用再猜。

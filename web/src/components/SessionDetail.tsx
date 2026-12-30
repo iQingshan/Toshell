@@ -62,6 +62,9 @@ const TAB_SPECS: TabSpec[] = [
   { key: 'injection', label: '注入', icon: <Network size={14} />, render: (s) => <ProcessInjectionTab session={s} /> },
   { key: 'shell', label: 'Shell', icon: <Terminal size={14} />, render: (s) => (
     <TerminalComponent
+      // issue #24：会话切换时强制重建终端/WS（此前 xterm 只在首次挂载初始化，
+      // 切会话后标题变了但终端内容/连接还是上一个会话的）。
+      key={s.id}
       wsPath={`/api/v1/sessions/${s.id}/shell`}
       title={`Shell - ${s.hostname}`}
       titleHighlight={s.hostname}

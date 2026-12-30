@@ -134,6 +134,39 @@
   border-color: var(--color-danger);
 }
 
+/* issue #24：服务端提示（控制帧）横幅 —— 不写入终端输出、不进入历史 */
+.terminal-hint {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px 10px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #ffd60a;
+  background: rgba(255, 214, 10, 0.08);
+  border-top: 1px solid rgba(255, 214, 10, 0.25);
+  border-bottom: 1px solid rgba(255, 214, 10, 0.25);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.terminal-hint > span { flex: 1; }
+
+.terminal-hint-close {
+  flex: 0 0 auto;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 2px;
+  opacity: 0.75;
+}
+
+.terminal-hint-close:hover { opacity: 1; }
+
 .terminal-container {
   flex: 1;
   padding: 0;

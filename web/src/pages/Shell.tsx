@@ -64,6 +64,8 @@ export function Shell() {
       {/* 右侧交互式终端 */}
       <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
         <TerminalComponent
+          // issue #24：路由切到另一个会话时重建终端（同 SessionDetail）
+          key={sessionId}
           ref={terminalRef}
           wsPath={`/api/v1/sessions/${sessionId}/shell`}
           title={title}

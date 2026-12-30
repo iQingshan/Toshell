@@ -90,7 +90,10 @@ func (s *Server) shellWebSocketHandler(w http.ResponseWriter, r *http.Request) {
 
 	fmt.Printf("[INFO] [shell] WebSocket connected for session: %s\n", sessionID)
 
-	shellChan := make(chan []byte, 100)
+	// v1.5.0（issue #24）：缓冲从 100 提到 2048 —— 大段输出（ls -l / cat）时
+	// 之前 100 帧满即静默丢数据，表现为"终端少输出/卡顿"。配合下面带超时的发送，
+	// WS 写不出去时才丢，且不会阻塞 session 分发协程。
+	shellChan := make(chan []byte, 2048)
 	cwdChan := make(chan string, 10)
 	done := make(chan struct{})
 	// 每个 shell 连接用唯一 handler key（而非 sessionID）：
@@ -99,9 +102,11 @@ func (s *Server) shellWebSocketHandler(w http.ResponseWriter, r *http.Request) {
 	handlerID := uuid.NewString()
 
 	sess.AddShellOutputHandler(handlerID, func(data []byte) {
+		// DispatchShellOutput 对每个 handler 都是 go handler(data)，
+		// 所以这里可以短暂阻塞等待队列腾空（最多 2s），而不是一满就丢输出。
 		select {
 		case shellChan <- data:
-		default:
+		case <-time.After(2 * time.Second):
 		}
 	})
 	defer sess.RemoveShellOutputHandler(handlerID)
@@ -136,6 +141,15 @@ func (s *Server) shellWebSocketHandler(w http.ResponseWriter, r *http.Request) {
 	if current := sess.GetShellCWD(); current != "" {
 		conn.WriteMessage(1, []byte(cwdMarker+current))
 	}
+	// v1.5.0（issue #24）：告诉前端这个会话的 Shell 是"远端回显"还是"本地回显"。
+	//   · Linux/macOS 走 PTY（bash 自己回显、自己做行编辑/历史/光标移动）→ 前端只透传原始按键；
+	//   · Windows 是 cmd.exe 管道（不回显、无行编辑）→ 前端保留本地行编辑，否则打字不可见。
+	const modeMarker = "\x00MODE\x00"
+	shellMode := "remote-echo"
+	if strings.EqualFold(sess.Info.OS, "windows") {
+		shellMode = "local-echo"
+	}
+	_ = conn.WriteMessage(1, []byte(modeMarker+shellMode))
 
 	// 输出 writer goroutine：conn 关闭或 done 触发即退出，
 	// 不再永久阻塞泄漏（此前 select 无退出分支，每次 shell 泄漏 1 goroutine）
@@ -154,12 +168,14 @@ func (s *Server) shellWebSocketHandler(w http.ResponseWriter, r *http.Request) {
 			// 轮询通道（http/https）下 Shell 依赖"下一次心跳带走命令 + 回执随结果回来"，
 			// 首屏回显可能十几秒才到；若一直没有任何输出，界面会永远停在"连接中"。
 			// 这里只提示一次，不改协议：让人知道是"慢"还是"载荷不支持交互式 Shell"。
+			//
+			// v1.5.0（issue #24）：提示走控制帧 \x00HINT\x00 由前端渲染成横幅，
+			// 不再写进终端输出流 —— 以前会把正在执行的命令输出拦腰打断，
+			// 并且这段提示还会混进可复制的终端历史里。
 			if !hinted {
 				hinted = true
-				_ = conn.WriteMessage(1, []byte("\r\n[提示] 15 秒内没有收到目标回显：\r\n"+
-					"  · http/https 轮询通道的交互延迟约 1 秒，命令要等下一次心跳才下发；\r\n"+
-					"  · 若目标载荷是 light 档或未编译交互式 Shell 能力，本面板不会有输出（改用 TCP/WS 通道或重新构建 full 档载荷）；\r\n"+
-					"  · 仍无输出可在「任务」里看是否有相关任务失败原因。\r\n"))
+				_ = conn.WriteMessage(1, []byte("\x00HINT\x00http/https 轮询通道交互延迟约 1 秒（命令随下一次心跳下发）；"+
+					"若目标载荷为 light 档或未编译交互式 Shell 能力则不会有输出，请改用 TCP/WS 或重新构建 full 档载荷。"))
 			}
 		case cwd := <-cwdChan:
 				if err := conn.WriteMessage(1, []byte(cwdMarker+cwd)); err != nil {

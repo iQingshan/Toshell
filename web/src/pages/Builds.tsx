@@ -930,7 +930,8 @@ export function Builds() {
                   </select>
                   {formData.language === 'c' ? (
                     <p className="form-hint" style={{ color: 'var(--color-success)' }}>
-                      C 植入端：仅 Windows exe，支持命令执行 / 文件列表，注册 / 心跳 / 任务回传全链路
+                      C 植入端：仅 Windows；支持 exe / shellcode(Hex) / shellcode(.bin) / raw，功能为命令执行 / 文件列表，
+                      注册 / 心跳 / 任务回传全链路；体积远小于 Go 载荷（issue #22）
                     </p>
                   ) : (
                     <p className="form-hint">Go 植入端全功能；C 植入端体积极小但功能受限</p>
@@ -952,13 +953,23 @@ export function Builds() {
                   <label>输出格式</label>
                   <select name="format" value={formData.format} onChange={handleInputChange}>
                     {formData.os === 'windows' ? (
-                      <>
-                        <option value="exe">EXE 可执行文件</option>
-                        <option value="dll">DLL 动态库</option>
-                        <option value="shellcode">Shellcode (Hex字符串)</option>
-                        <option value="shellcode_bin">Shellcode (.bin文件)</option>
-                        <option value="raw">Raw</option>
-                      </>
+                      formData.language === 'c' ? (
+                        // issue #22：C 植入端支持 exe / shellcode(Hex) / shellcode(.bin) / raw（不支持 dll）
+                        <>
+                          <option value="exe">EXE 可执行文件</option>
+                          <option value="shellcode">Shellcode (Hex字符串)</option>
+                          <option value="shellcode_bin">Shellcode (.bin文件)</option>
+                          <option value="raw">Raw</option>
+                        </>
+                      ) : (
+                        <>
+                          <option value="exe">EXE 可执行文件</option>
+                          <option value="dll">DLL 动态库</option>
+                          <option value="shellcode">Shellcode (Hex字符串)</option>
+                          <option value="shellcode_bin">Shellcode (.bin文件)</option>
+                          <option value="raw">Raw</option>
+                        </>
+                      )
                     ) : (
                       <>
                         <option value="bin">ELF 可执行文件</option>

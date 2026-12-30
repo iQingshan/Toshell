@@ -1,9 +1,41 @@
 import { useState, useEffect, useRef, useCallback, forwardRef, useImperativeHandle } from 'react'
 import { Terminal as XTerm } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
-import { Wifi, WifiOff, Trash2, Loader2, Maximize2, Minimize2, ExternalLink } from 'lucide-react'
+import { Wifi, WifiOff, Trash2, Loader2, Maximize2, Minimize2, ExternalLink, Copy, Download } from 'lucide-react'
 import '@xterm/xterm/css/xterm.css'
 import './Terminal.css'
+
+/** 复制文本到剪贴板：优先 Clipboard API，非安全上下文（http 部署）退回 execCommand。 */
+function copyTextToClipboard(text: string): Promise<boolean> {
+  if (!text) return Promise.resolve(false)
+  const fallback = () => {
+    try {
+      const ta = document.createElement('textarea')
+      ta.value = text
+      ta.style.position = 'fixed'
+      ta.style.left = '-9999px'
+      ta.style.top = '0'
+      document.body.appendChild(ta)
+      ta.focus()
+      ta.select()
+      const ok = document.execCommand('copy')
+      document.body.removeChild(ta)
+      return ok
+    } catch {
+      return false
+    }
+  }
+  const clip = typeof navigator !== 'undefined' ? navigator.clipboard : undefined
+  if (clip && window.isSecureContext) {
+    return clip.writeText(text).then(() => true).catch(() => fallback())
+  }
+  return Promise.resolve(fallback())
+}
+
+/** 粗粒度去掉 ANSI 转义（导出历史用；保留原始可视文本）。 */
+function stripAnsi(s: string): string {
+  return s.replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, '').replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '')
+}
 
 export interface TerminalProps {
   /** WebSocket shell path, e.g. /api/v1/sessions/{id}/shell */
@@ -44,7 +76,9 @@ const XTERM_THEMES: Record<'dark' | 'light', Record<string, string>> = {
     foreground: '#e0e0e0',
     cursor: '#e94560',
     cursorAccent: '#1a1a2e',
-    selectionBackground: '#3a3a5c',
+    // 半透明选区：以前是实色 #3a3a5c，xterm 的选区层叠在文字上方时会像"蒙层盖字"（issue #24）
+    selectionBackground: 'rgba(99, 102, 241, 0.40)',
+    selectionInactiveBackground: 'rgba(99, 102, 241, 0.25)',
     black: '#1a1a2e',
     red: '#e94560',
     green: '#0f9d58',
@@ -67,7 +101,8 @@ const XTERM_THEMES: Record<'dark' | 'light', Record<string, string>> = {
     foreground: '#1a1a1a',
     cursor: '#6366f1',
     cursorAccent: '#ffffff',
-    selectionBackground: '#e0e7ff',
+    selectionBackground: 'rgba(99, 102, 241, 0.25)',
+    selectionInactiveBackground: 'rgba(99, 102, 241, 0.15)',
     black: '#000000',
     red: '#dc2626',
     green: '#16a34a',
@@ -118,6 +153,12 @@ export const TerminalComponent = forwardRef<TerminalHandle, TerminalProps>(funct
   // 避免长时间跑命令把存储撞爆。
   const historyRef = useRef<string>('')
   const saveTimerRef = useRef<number | null>(null)
+  // issue #24：Shell 回显模式由服务端用 \x00MODE\x00 控制帧下发。
+  //   remote-echo = Linux/macOS PTY，自己回显/行编辑，前端只透传按键；
+  //   local-echo  = Windows cmd.exe 管道，不回显，前端保留本地行编辑。
+  const shellModeRef = useRef<'remote-echo' | 'local-echo'>('remote-echo')
+  const [hint, setHint] = useState('')
+  const [hasSelection, setHasSelection] = useState(false)
 
   const persistHistory = useCallback(() => {
     if (!persistKey) return
@@ -189,6 +230,29 @@ export const TerminalComponent = forwardRef<TerminalHandle, TerminalProps>(funct
     terminal.open(terminalRef.current)
     setTimeout(() => { fitAddon.fit(); terminal.focus() }, 0)
 
+    // issue #24：复制/粘贴/全选快捷键（xterm 默认把 Ctrl+C 当输入发给远端，有选区也复制不了）。
+    terminal.attachCustomKeyEventHandler((e) => {
+      if (e.type !== 'keydown') return true
+      const mod = e.ctrlKey || e.metaKey
+      // Ctrl+Shift+C / Ctrl+Insert → 复制选区（无选区时不发送控制字符）
+      if ((mod && e.shiftKey && e.code === 'KeyC') || (e.ctrlKey && e.code === 'Insert')) {
+        const sel = terminal.getSelection()
+        if (sel) void copyTextToClipboard(sel).then((ok) => { if (ok) terminal.clearSelection() })
+        return false
+      }
+      // Ctrl+Shift+A → 全选（Ctrl+A 仍留给远端 shell 行首语义）
+      if (mod && e.shiftKey && e.code === 'KeyA') {
+        terminal.selectAll()
+        return false
+      }
+      // Ctrl+Shift+V / Shift+Insert：放行给 xterm 自带的粘贴处理（http 非安全上下文也可用）
+      if ((mod && e.shiftKey && e.code === 'KeyV') || (e.shiftKey && e.code === 'Insert')) {
+        return true
+      }
+      return true
+    })
+    terminal.onSelectionChange(() => setHasSelection(terminal.hasSelection()))
+
     terminal.writeln('\x1b[36m═══════════════════════════════════════\x1b[0m')
     terminal.writeln('\x1b[36m  ToShell Interactive Terminal\x1b[0m')
     terminal.writeln('\x1b[36m  点击"连接"按钮开始会话\x1b[0m')
@@ -208,12 +272,21 @@ export const TerminalComponent = forwardRef<TerminalHandle, TerminalProps>(funct
       } catch { /* ignore */ }
     }
 
-    // Buffer for accumulating the current command line
+    // Buffer for accumulating the current command line（仅 local-echo 模式使用）
     let inputBuf = ''
 
     terminal.onData((data) => {
       if (!connectedRef.current || !wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return
 
+      // issue #24：远端回显模式（Linux/macOS PTY）——远端 shell 自己回显、自己处理行编辑/
+      // 历史命令/方向键，这里必须**原样透传**。旧实现本地回显 + 按行缓存 + Enter 时补 '\r\n'，
+      // 导致：命令被打印两遍、多一次回车、方向键/历史命令错乱、每个按键都要等一次往返。
+      if (shellModeRef.current === 'remote-echo') {
+        wsRef.current.send(data)
+        return
+      }
+
+      // local-echo 模式（Windows cmd.exe 管道）：cmd 不回显也没有行编辑，继续本地行编辑。
       const code = data.charCodeAt(0)
 
       // Multi-byte escape sequences (arrows, home, end, etc.) — pass through raw
@@ -259,6 +332,8 @@ export const TerminalComponent = forwardRef<TerminalHandle, TerminalProps>(funct
   const connect = useCallback(() => {
     if (!xtermRef.current) return
     setConnecting(true)
+    setHint('')
+    shellModeRef.current = 'remote-echo'
 
     const token = localStorage.getItem('toshell-token')
     const fullUrl = wsPath.startsWith('ws')
@@ -276,12 +351,24 @@ export const TerminalComponent = forwardRef<TerminalHandle, TerminalProps>(funct
       onConnectionChange?.(true)
     }
     ws.onmessage = (event) => {
-      let data: string = event.data
+      let data: string = typeof event.data === 'string' ? event.data : ''
       // CWD marker message from server: \x00CWD\x00<dir> — route to onCWDChange
       if (data.startsWith('\x00CWD\x00')) {
         onCWDChangeRef.current?.(data.slice(5))
         return
       }
+      // issue #24：服务端提示走控制帧 → 渲染成横幅，不再混进终端输出流
+      if (data.startsWith('\x00HINT\x00')) {
+        setHint(data.slice(6))
+        return
+      }
+      // issue #24：服务端告知本会话的回显模式（remote-echo / local-echo）
+      if (data.startsWith('\x00MODE\x00')) {
+        shellModeRef.current = data.slice(6) === 'local-echo' ? 'local-echo' : 'remote-echo'
+        return
+      }
+      // 收到真实输出 → 收起尚未关闭的提示横幅
+      setHint((prev) => (prev ? '' : prev))
       data = data.replace(/\x1b\]0;[^\x07\x1b]*(?:\x07|\x1b\\)/g, '')
       xtermRef.current?.write(data)
       appendHistory(data)
@@ -311,6 +398,24 @@ export const TerminalComponent = forwardRef<TerminalHandle, TerminalProps>(funct
       try { localStorage.removeItem(persistKey) } catch { /* ignore */ }
     }
   }
+  const copySelection = useCallback(() => {
+    const sel = xtermRef.current?.getSelection() || ''
+    if (!sel) return
+    void copyTextToClipboard(sel).then((ok) => { if (ok) xtermRef.current?.clearSelection() })
+  }, [])
+  const exportHistory = useCallback(() => {
+    const text = stripAnsi(historyRef.current || '')
+    if (!text) return
+    const blob = new Blob([text], { type: 'text/plain;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `terminal-${sessionId || 'session'}-${new Date().toISOString().replace(/[:.]/g, '-')}.log`
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }, [sessionId])
   const toggleMaximize = () => setMaximized((v) => !v)
 
   // 状态栏标题：titleHighlight 指定的片段（如主机名）单独高亮着色
@@ -361,6 +466,14 @@ export const TerminalComponent = forwardRef<TerminalHandle, TerminalProps>(funct
           ) : (
             <button className="term-btn disconnect-btn" onClick={disconnect}>断开</button>
           )}
+          {hasSelection && (
+            <button className="term-btn" onClick={copySelection} title="复制选中文本 (Ctrl+Shift+C / Ctrl+Insert)">
+              <Copy size={14} />
+            </button>
+          )}
+          <button className="term-btn" onClick={exportHistory} title="导出终端历史">
+            <Download size={14} />
+          </button>
           <button className="term-btn" onClick={clear} title="清屏">
             <Trash2 size={14} />
           </button>
@@ -374,6 +487,14 @@ export const TerminalComponent = forwardRef<TerminalHandle, TerminalProps>(funct
           </button>
         </div>
       </div>
+
+      {/* issue #24：服务端提示横幅（不再写进终端输出，也不进入历史） */}
+      {hint && (
+        <div className="terminal-hint" role="status">
+          <span>{hint}</span>
+          <button className="terminal-hint-close" onClick={() => setHint('')} title="关闭提示">×</button>
+        </div>
+      )}
 
       {/* Terminal Container */}
       <div className="terminal-container" ref={terminalRef} />

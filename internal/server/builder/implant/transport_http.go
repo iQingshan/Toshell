@@ -462,24 +462,12 @@ func httpPollRun() {
 			active = true
 		}
 		for _, t := range queue {
-			result := executeTask(t)
-			resultPayload, _ := json.Marshal(result)
-			rp := &Packet{
-				Magic:     [4]byte{Magic0, Magic1, Magic2, Magic3},
-				Version:   Version,
-				Type:      TypeResult,
-				ID:        sessionID,
-				Timestamp: uint64(time.Now().UnixMilli()),
-				Payload:   resultPayload,
-			}
-			// 结果回传失败不致命：服务端会在下次心跳重新下发任务（任务幂等）。
-			httpSendFrame(rp)
-
-			// exit 任务：结果已回传，植入端退出
-			if exitRequested.Load() {
-				time.Sleep(200 * time.Millisecond)
-				os.Exit(0)
-			}
+			// issue #23：HTTP 轮询通道也走分层调度（dispatchTask）。
+			// 之前这里同步 executeTask：下载 300MB 文件时整个轮询循环（心跳、Shell、
+			// 文件列表）被堵住几分钟，表现为"会话活着但文件刷不出来、Shell 建不起来"。
+			// 重活现在进独立 goroutine（带并发闸与专属超时），轮询循环保持轻量。
+			// exit 任务的退出由 executeAndSendResult 在结果发出后处理。
+			dispatchTask(t, connGen.Load())
 		}
 
 		// 有活动 → 快速追一次（交互操作秒回）；空闲 → 指数退避到 hbInterval
